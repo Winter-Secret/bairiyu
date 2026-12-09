@@ -72,6 +72,7 @@ pub struct Msg {
     pub text: String,
     pub kind: Kind,
     pub bulletin: Option<(Bulletin, &'static str)>,
+    pub posting: Option<crate::accounts::Posting>,
 }
 
 #[derive(Clone, Copy)]
@@ -79,11 +80,18 @@ pub enum Bulletin { River, Boat, Relief, Grain, Health, Papers, Market, Field }
 
 impl Msg {
     pub fn new(kind: Kind, text: impl Into<String>) -> Msg {
-        Msg { text: text.into(), kind, bulletin: None }
+        Msg { text: text.into(), kind, bulletin: None, posting: None }
     }
 
     pub fn bulletin(mut self, subject: Bulletin, title: &'static str) -> Self {
         self.bulletin = Some((subject, title));
+        self
+    }
+
+    pub fn accounts(mut self, title: &'static str, silver: f64, grain: f64, unusual: bool) -> Self {
+        self.posting = Some(crate::accounts::Posting {
+            title, funds: crate::accounts::Funds { silver, grain, reserve: 0.0 }, unusual,
+        });
         self
     }
 }
@@ -422,10 +430,10 @@ impl City {
     /// 方略不是结局里的一句话：它在工价、成效与伤亡上各有一处实证。
     pub fn strategy_note(&self) -> &'static str {
         match self.strategy {
-            1 => "决口时伤亡再减一成半；丁壮多在迁避，筑堤工价加两成。",
-            2 => "开渠分洪多分一成水，工价减八十两；渠水淹田，米价随之上浮。",
-            3 => "筑堤成效加两成，新土藏患减半；旧堤岁修得法，堤身损耗也慢。",
-            _ => "开场定下方略后，筑堤、开渠与迁避的工价和成效都会随之改变。",
+            1 => "决口时额外减轻一成半伤亡。日后增筑基价由 130 两升至 154 两。",
+            2 => "日后开渠基价由 380 两降至 320 两，退水更多。分出去的水会淹田，推高米价。",
+            3 => "同等工况下，加筑成效多两成，新土新增的隐患减半。旧堤损耗也慢一些。",
+            _ => "县里暂按常例办差。查过堤情和钱粮后，可再议备汛方略。",
         }
     }
 
@@ -501,7 +509,7 @@ impl City {
             "士绅" => {
                 self.grain += 1200.0;
                 self.mark("ev_favor_debt", 10);
-                Msg::new(Kind::Good, "沈敬之开了私仓，先借一千二百石：『秋后连本带息，府君莫忘了。』")
+                Msg::new(Kind::Good, "沈敬之开了私仓，先借一千二百石：『秋后连本带息，大人莫忘了。』")
             }
             "商贾" => {
                 self.silver += 450.0;
@@ -749,6 +757,7 @@ impl City {
 
         // 粮：人口与夫役
         let need = self.daily_grain_need();
+        let grain_before_meals = self.grain;
         self.grain -= need;
         let starving = self.grain < 0.0;
         if starving {
@@ -892,8 +901,9 @@ impl City {
         } else if self.fac("商贾") > 62.0 {
             tax *= 1.12;
         }
-        // 士绅坐大：田赋由他们包揽，县里实收反而短了一截。
-        if self.fac("士绅") > 78.0 {
+        // 士绅坐大：县里实收折减。
+        let gentry_control = self.fac("士绅") > 78.0;
+        if gentry_control {
             tax *= 0.88;
         }
         if self.flood > 0.0 {
@@ -903,6 +913,19 @@ impl City {
             tax *= 0.85;
         }
         self.silver += tax;
+        let grain_used = grain_before_meals - self.grain;
+        let mut close_note = format!("主仓供口粮 {} 石，县库实收商税 {} 两。", fmt_n(grain_used), fmt_n(tax));
+        if starving {
+            close_note.push_str(&format!("口粮另缺 {} 石。", fmt_n(need - grain_used)));
+        }
+        if self.flood > 0.0 { close_note.push_str("街市进水，税收按水淹后的市面计。"); }
+        if self.day < self.polity.market_closed { close_note.push_str("粮行闭市，商税折减。"); }
+        if self.plague > 50.0 { close_note.push_str("疫势也使税收减少。"); }
+        if gentry_control {
+            close_note.push_str(&format!("士绅把持征收，较按其余条件应收少 {} 两。", fmt_n(tax / 0.88 - tax)));
+        }
+        let night_title = if gentry_control { crate::accounts::SHORT_TAX } else { crate::accounts::NIGHTLY };
+        m.push(Msg::new(Kind::Info, close_note).accounts(night_title, tax, -grain_used, gentry_control));
 
         if self.cover_up && self.day >= self.cover_due {
             self.cover_up = false;
@@ -930,7 +953,9 @@ impl City {
                 "商贾" => {
                     let surcharge = self.silver.min(35.0);
                     self.silver -= surcharge;
-                    m.push(Msg::new(Kind::Warn, format!("船户要县里补交脚钱，库里支出{}两。", fmt_n(surcharge))).bulletin(Bulletin::Boat, "船户追讨脚钱"));
+                    m.push(Msg::new(Kind::Warn, format!("先前的旧怨未清，船户追讨脚钱，库里实支 {} 两。", fmt_n(surcharge)))
+                        .bulletin(Bulletin::Boat, "船户追讨脚钱")
+                        .accounts("船户追讨脚钱", -surcharge, 0.0, true));
                 }
                 "农户" => {
                     withheld_labor += 4.0;
@@ -1061,13 +1086,20 @@ impl City {
                                 "天一亮，堤上只到了三成人。王里正把点役册留在县门口，老杜蹲在堤脚抽烟：『人可以来，活干不动。』往后三日加筑、浚河都出工不出力。").bulletin(Bulletin::River, "堤工抗役"));
                         }
                         _ => {
+                            let grain_before = self.grain;
+                            let silver_before = self.silver;
                             self.grain = (self.grain * 0.90).max(0.0);
                             self.silver = (self.silver - 180.0).max(0.0);
                             self.morale = (self.morale - 6.0).clamp(0.0, 100.0);
                             self.shift_fac("流民", -2.0);
                             self.shift_fac("商贾", -5.0);
-                            m.push(Msg::new(Kind::Bad,
-                                "入夜，粮行后门被撞开，米袋滚了一街。差役赶到时人已散了，仓里少了近一成粮，柜上还丢了银子。").bulletin(Bulletin::Grain, "粮行遭抢"));
+                            let grain_lost = grain_before - self.grain;
+                            let silver_lost = silver_before - self.silver;
+                            m.push(Msg::new(Kind::Bad, format!(
+                                "联呈期限已过，粮行后门被撞开。差役赶到时人已散去，核账损粮 {} 石、失银 {} 两。",
+                                fmt_n(grain_lost), fmt_n(silver_lost)))
+                                .bulletin(Bulletin::Grain, "粮行遭抢")
+                                .accounts("粮行遭抢", -silver_lost, -grain_lost, true));
                         }
                     }
                 }
@@ -1114,9 +1146,9 @@ impl City {
                 self.polity.ultimatum = Some(Ultimatum { a, b, kind, formed: day, due });
                 self.polity.next_check = due + 5;
                 let msg = match kind {
-                    0 => Msg::new(Kind::Warn, "沈敬之与钱掌柜一前一后进了县衙。沈敬之把茶盏放下：『府君又要开仓，又要劝分，米价跌到三钱，乡下的租子谁来交？』钱掌柜没坐：『船脚、伙计都等着米价吃饭。三日之内再平一次粜，粮行只好关门。』"),
+                    0 => Msg::new(Kind::Warn, "沈敬之与钱掌柜一前一后进了县衙。沈敬之把茶盏放下：『大人又要开仓，又要劝分，米价跌到三钱，乡下的租子谁来交？』钱掌柜没坐：『船脚、伙计都等着米价吃饭。三日之内再平一次粜，粮行只好关门。』"),
                     1 => Msg::new(Kind::Warn, "王里正带着几个村的老人堵在仪门外，老杜站在他们后头，没穿河工的号衣。『丁壮都上了堤，田里只剩妇人。』王里正说，『再征一次夫，秋后就没人收麦。』老杜补了一句：『料钱也欠着。』"),
-                    _ => Msg::new(Kind::Warn, "城根下的棚户围住了粮行，钱掌柜的伙计把门板上了。周三挤到阶前：『八钱一石，谁吃得起？府君再不开粥，今天夜里就要出事。』"),
+                    _ => Msg::new(Kind::Warn, "城根下的棚户围住了粮行，钱掌柜的伙计把门板上了。周三挤到阶前：『八钱一石，谁吃得起？大人再不开粥，今天夜里就要出事。』"),
                 };
                 let topic = match kind { 0 => Bulletin::Market, 1 => Bulletin::River, _ => Bulletin::Relief };
                 m.push(msg.bulletin(topic, "两方联呈"));
@@ -1177,7 +1209,9 @@ impl City {
         let killed = self.pop * kill_pct;
         self.pop -= killed;
         self.dead += killed;
+        let grain_before = self.grain;
         self.grain *= 1.0 - grain_loss;
+        let grain_lost = grain_before - self.grain;
         self.morale = (self.morale - 14.0 - plague_add * 0.2).clamp(0.0, 100.0);
         {
             let s = &mut self.sections[i];
@@ -1206,11 +1240,12 @@ impl City {
         } else {
             format!("{}，堤脚先冒浑水，继而塌下一线", tail)
         };
+        let strategy_credit = if self.strategy == 1 { "徙民让水方略使本次伤亡额外减轻一成半。" } else { "" };
         Some((
             Msg::new(
                 Kind::Big,
-                format!("{}！{}，溺殁{}人，仓廪漂没大半，河身夺溜。", head, tail, fmt_n(killed)),
-            ),
+                format!("{}！{}，溺殁{}人，主仓冲损 {} 石，河身夺溜。{strategy_credit}", head, tail, fmt_n(killed), fmt_n(grain_lost)),
+            ).accounts("决口冲损仓粮", 0.0, -grain_lost, true),
             i,
         ))
     }
@@ -1652,12 +1687,16 @@ impl City {
     }
 
     pub fn order_silver(&self, id: &str) -> f64 {
+        self.order_silver_for_strategy(id, self.strategy)
+    }
+
+    pub fn order_silver_for_strategy(&self, id: &str, strategy: u8) -> f64 {
         match id {
             "buygrain" => self.buy_cost(),
             "buyfascines" => (240.0 * self.price / 0.34).round(),
             // 方略落在工价上：徙民让水则丁壮难集，开渠分洪则土方可就地取用。
             "dike" => {
-                let mut v: f64 = if self.strategy == 1 { 154.0 } else { 130.0 };
+                let mut v: f64 = if strategy == 1 { 154.0 } else { 130.0 };
                 // 士绅肯出面，料价与匠役都好商量。
                 if self.fac("士绅") > 62.0 {
                     v *= 0.85;
@@ -1678,7 +1717,7 @@ impl City {
                 v.round()
             }
             "canal" => {
-                let mut v: f64 = if self.strategy == 2 { 320.0 } else { 380.0 };
+                let mut v: f64 = if strategy == 2 { 320.0 } else { 380.0 };
                 if self.fac("商贾") > 62.0 {
                     v *= 0.90;
                 }
@@ -1689,6 +1728,11 @@ impl City {
             }
             _ => ORDERS.iter().find(|o| o.id == id).map(|o| o.silver).unwrap_or(0.0),
         }
+    }
+
+    pub fn canal_drop(&self, strategy: u8) -> f64 {
+        let drop = if strategy == 2 { 0.66 } else if self.canal { 0.56 } else { 0.50 };
+        if self.day < self.polity.work_slow { drop * 0.55 } else { drop }
     }
 
     pub fn can_order(&self, id: &str) -> Result<(), &'static str> {
@@ -1760,7 +1804,7 @@ impl City {
     pub fn finish_order(&mut self, ticket: OrderTicket) -> Msg {
         let OrderTicket { def: o, silver, target } = ticket;
         let id = o.id;
-        let msg = match id {
+        let mut msg = match id {
             "dike" => {
                 let i = target.unwrap_or(0).min(3);
                 let solid = self.strategy == 3;
@@ -1863,8 +1907,7 @@ impl City {
             }
             "canal" => {
                 let slow = self.day < self.polity.work_slow;
-                let mut drop = if self.strategy == 2 { 0.66 } else if self.canal { 0.56 } else { 0.50 };
-                if slow { drop *= 0.55; }
+                let drop = self.canal_drop(self.strategy);
                 self.water -= drop;
                 self.plague += 2.0;
                 // 渠水淹田，来年口粮与市价都要跟着紧。
@@ -1950,7 +1993,7 @@ impl City {
                 self.sheltered = (self.sheltered + moved).min(self.pop);
                 self.evacuated = true;
                 Msg::new(Kind::Good, format!(
-                    "老弱{}口先上高阜，立棚分粟；堤破时可少死半数，棚里却也挤，疫气会跟着涨。",
+                    "老弱{}口先上高阜，立棚分粟。先迁人能减轻决口伤亡，棚里挤了还要照料。",
                     fmt_n(moved)
                 ))
             }
@@ -1997,6 +2040,12 @@ impl City {
         }
         if id == "granary" {
             self.mark("ev_sold_high", 2);
+        }
+        match (self.strategy, id) {
+            (1, "dike") => msg.text.push_str(&format!("本差银 {} 两，按发令时的工价支用。", fmt_n(silver))),
+            (2, "canal") => msg.text.push_str("本次按开渠分洪方略施工，渠口能多分走一股水。"),
+            (3, "dike") => msg.text.push_str("河工按缮完故堤的做法夯土。这一法可多加高一些，也少添新土隐患。"),
+            _ => {}
         }
         msg
     }

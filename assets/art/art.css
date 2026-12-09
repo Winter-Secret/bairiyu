@@ -23,8 +23,15 @@
 .painted-portrait:is([data-portrait="3"], [data-portrait="4"], [data-portrait="5"]) { --portrait-y: 50%; }
 .painted-portrait:is([data-portrait="6"], [data-portrait="7"], [data-portrait="8"]) { --portrait-y: 100%; }
 .painted-portrait[data-portrait-set="support"] { background-image: url("./portraits-support.jpg"); }
+.painted-portrait[data-portrait-set="county"] { background-image: url("./portraits-county.jpg"); }
+.painted-portrait[data-portrait-set="civic"] { background-image: url("./portraits-civic.jpg"); }
 .painted-portrait[data-portrait-set="west"] { background-image: url("./portraits-west.jpg"); background-size: 200% 100%; }
 .painted-portrait[data-portrait-set="west"][data-portrait="1"] { background-position: right center; }
+.painted-portrait[data-portrait-set="lu"] {
+  background-image: url("./portraits-lu.jpg");
+  background-size: cover;
+  background-position: center;
+}
 
 .magistrate {
   flex: 0 0 36px;

@@ -1,4 +1,5 @@
 import { events, people, provenance, records } from './catalog-data.js';
+import { pathsByCase } from '../glossary/terms.js';
 
 const dialog = document.getElementById('archive-dialog');
 const list = document.getElementById('archive-index');
@@ -25,6 +26,8 @@ export const termEvidence = {
   平粜: ['R018', 'R055'], 籴粮: ['R018', 'R055'], 罢市: ['R058'],
   工值: ['R005', 'R059'], 司库: ['R005', 'R063'], 门军: ['R064'],
   合龙: ['H05', 'R013'], 漫顶: ['H02'], 夺溜: ['H02'], 决口: ['H01', 'H02'],
+  回水: ['H03'], 南薰门: ['H03'], 堵门: ['H03'], 借居: ['R023'], 面验: ['R023', 'R048'],
+  病棚: ['R028'], 分棚: ['R029'], 施药: ['R032', 'R028'],
 };
 
 const termsFor = new Map();
@@ -131,7 +134,9 @@ function showPerson(entry) {
     叶嫂: ['xiangfu', '3'], 郭二成: ['xiangfu', '4'], 顾石娘: ['xiangfu', '5'],
     唐户书: ['xiangfu', '6'], 赵五: ['xiangfu', '7'], 马守义: ['xiangfu', '8'],
     师爷: ['main', '1'], 王里正: ['main', '4'], 钱掌柜: ['main', '5'], 沈敬之: ['main', '6'],
-    裴婆婆: ['west', '0'], 孙禾: ['west', '1'], 急脚: ['support', '2'],
+    裴婆婆: ['west', '0'], 孙禾: ['west', '1'], 急脚: ['support', '2'], 陆县丞: ['lu', '0'],
+    方医者: ['county', '0'], 薛委员: ['county', '1'], 何长铲: ['county', '2'],
+    郑门军: ['county', '3'], 范司事: ['county', '4'], 卞四: ['county', '5'], 净照: ['county', '6'],
   };
   detail.append(node('p', 'archive-entry-meta', entry.role));
   const profile = node('div', 'archive-profile');
@@ -157,6 +162,14 @@ function showEvent(entry) {
   detail.append(node('p', 'archive-entry-meta', `${entry.place} · ${window}可遇见`));
   detail.append(image(places[entry.place]));
   detail.append(textBlock('来报', entry.notice), textBlock('如何改编', entry.boundary));
+  const path = pathsByCase.get(entry.id);
+  if (path) {
+    const button = action(`星图 · ${path.title}`, 'archive-link');
+    button.dataset.glossLaunch = '';
+    button.dataset.glossOpenRoute = path.id;
+    button.setAttribute('aria-haspopup', 'dialog');
+    detail.append(button);
+  }
   addConnections('在场人物', entry.people);
   addConnections('可核对的史料', entry.evidence);
   addConnections('相连案情', entry.links);

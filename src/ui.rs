@@ -1,6 +1,7 @@
 //! 界面：把状态写进 index.html 的各个区块。
 
 use crate::accord::{Accords, SIDES};
+use crate::accounts::{Accounts, Funds};
 use crate::events::{self, EventDef};
 use crate::magistrate::{Desk, Task};
 use crate::cast::Persona;
@@ -38,6 +39,71 @@ pub fn show(id: &str, visible: bool) {
     }
 }
 
+fn grain_cover(grain: f64, city: &City) -> String {
+    let days = (grain / city.daily_grain_need().max(1.0)).floor();
+    if grain <= 0.0 { "已无存粮".into() }
+    else if days < 1.0 { "不足一日口粮".into() }
+    else { format!("约 {} 日口粮", fmt_n(days)) }
+}
+
+fn account_amounts(funds: Funds) -> String {
+    [
+        ("库银", funds.silver, "两"),
+        ("主仓", funds.grain, "石"),
+        ("高仓", funds.reserve, "石"),
+    ].into_iter().filter(|(_, amount, _)| amount.abs() >= 0.5)
+        .map(|(name, amount, unit)| {
+            let sign = if amount < 0.0 { "−" } else { "+" };
+            format!("{name} {sign}{} {unit}", fmt_n(amount.abs()))
+        }).collect::<Vec<_>>().join(" · ")
+}
+
+pub fn close_accounts() {
+    let Some(dialog) = el("accounts-dialog").filter(|dialog| dialog.has_attribute("open")) else { return; };
+    let target = wasm_bindgen::JsValue::from(dialog);
+    if let Ok(method) = js_sys::Reflect::get(&target, &"close".into()) {
+        use wasm_bindgen::JsCast;
+        if let Ok(close) = method.dyn_into::<js_sys::Function>() { let _ = close.call0(&target); }
+    }
+}
+
+pub fn render_accounts(city: &City, desk: &Desk, accounts: &Accounts) {
+    set_text("art-grain-cover", &grain_cover(city.grain, city));
+    set_text("art-silver-buy", &format!("籴粮一船 {} 两", fmt_n(city.buy_cost())));
+    let alert = accounts.alert();
+    show("account-alert", alert.is_some());
+    if let Some(entry) = alert {
+        let label = if entry.posting.is_night() { entry.posting.title.to_owned() }
+            else { format!("{} · {}", entry.posting.title, account_amounts(entry.posting.funds)) };
+        set_text("account-alert", &label);
+        if let Some(button) = el("account-alert") { let _ = button.set_attribute("title", &label); }
+    }
+    if !el("accounts-dialog").is_some_and(|dialog| dialog.has_attribute("open")) { return; }
+    set_text("accounts-balance", &format!(
+        "主仓 {} 石 · 今夜需 {} 石　｜　高仓 {} 石　｜　库银 {} 两",
+        fmt_n(city.grain), fmt_n(city.daily_grain_need()), fmt_n(desk.reserve), fmt_n(city.silver)
+    ));
+    let mut rows = String::new();
+    let rows_order = accounts.focused.into_iter()
+        .chain((0..accounts.entries.len()).rev().filter(|index| Some(*index) != accounts.focused));
+    for index in rows_order {
+        let entry = &accounts.entries[index];
+        let when = if entry.posting.is_night() {
+            format!("第 {} 日夜账", entry.time / 24)
+        } else { format!("第 {} 日 {:02}:00", entry.time / 24 + 1, entry.time % 24) };
+        let receipt = entry.receipt.map_or(String::new(), |index| format!(
+            "<button type=\"button\" data-act=\"accounts-receipt\" data-i=\"{index}\">看原回执</button>"));
+        let note = if entry.note.is_empty() { String::new() } else { format!("<p>{}</p>", entry.note) };
+        rows.push_str(&format!(
+            "<li{}><div><time>{when}</time><b>{}</b></div><strong>{}</strong>{note}{receipt}</li>",
+            if accounts.focused == Some(index) { " class=\"accounts-focus\"" } else { "" },
+            entry.posting.title, account_amounts(entry.posting.funds)
+        ));
+    }
+    show("accounts-empty", rows.is_empty());
+    set_html("accounts-entries", &rows);
+}
+
 pub fn set_place(id: u8) {
     for i in 0..3u8 {
         if let Some(b) = el(&format!("place-{}", i)) {
@@ -70,24 +136,70 @@ pub fn clear_caption() {
     }
 }
 
-fn pct(v: f64) -> i64 {
-    v.round().clamp(0.0, 100.0) as i64
+fn clearance_label(room: f64) -> String {
+    let distance = room.abs() * 10.0;
+    match room.total_cmp(&0.0) {
+        std::cmp::Ordering::Less if distance < 0.05 => "漫顶不足 0.1 尺".into(),
+        std::cmp::Ordering::Less => format!("漫顶 {distance:.1} 尺"),
+        std::cmp::Ordering::Equal => "水齐堤顶".into(),
+        _ if distance < 0.05 => "余量不足 0.1 尺".into(),
+        _ => format!("余 {distance:.1} 尺"),
+    }
+}
+
+fn bank_status(city: &City, bank: usize) -> &'static str {
+    let room = city.bank_clearance(bank);
+    if city.breach > 0 && city.breach_sec == bank && city.mouth < 3 {
+        "breach"
+    } else if room < 0.0 {
+        "over"
+    } else if room <= 0.55 {
+        "close"
+    } else if city.sections[bank].wet > 75.0 {
+        "soaked"
+    } else {
+        "clear"
+    }
+}
+
+fn bank_readings(city: &City, plan: bool) -> String {
+    let mut html = String::from("<ul class=\"bank-readings\" aria-label=\"四段堤况\">");
+    for (i, name) in SEC_NAMES.iter().enumerate() {
+        let section = &city.sections[i];
+        let wet = section.wet.round().clamp(0.0, 100.0);
+        let status = bank_status(city, i);
+        let margin_label = if status == "breach" { "口门未合".to_owned() }
+            else { clearance_label(city.bank_clearance(i)) };
+        html.push_str(&format!(
+            "<li data-risk=\"{status}\">\
+             <div class=\"bank-reading-head\"><button type=\"button\" data-act=\"field-dike\" data-id=\"guide\" data-i=\"{i}\" title=\"查看{name}拟批\"{}>{name}</button>\
+             <strong>{margin_label}</strong></div>\
+             <div class=\"bank-levels\"><span>堤顶 <b>{:.2} 丈</b></span><span>本段迎水 <b>{:.2} 丈</b></span></div>\
+             <div class=\"bank-wet\"><span>堤身浸透</span><div class=\"bank-wet-scale\" role=\"meter\" aria-label=\"{name}堤身浸透\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"{wet:.0}\"><i style=\"--wet:{wet:.0}%\"></i></div>\
+             <b>{wet:.0}<small>/100</small></b></div></li>",
+            if plan { "" } else { " disabled" }, section.dike, city.pressure(i),
+        ));
+    }
+    html.push_str("</ul>");
+    html
 }
 
 pub fn render(
     city: &City, watch: &Watch, log: &[(u32, Msg)], phase_plan: bool, place: u8,
     draft: Option<Draft>, running: bool, accords: &Accords, council: Option<usize>,
-    neighbors_open: bool,
+    neighbors_open: bool, desk: &Desk,
 ) {
     render_watch(city, watch, phase_plan, draft.is_some() || council.is_some() || neighbors_open, running);
     disable("council-launch", !phase_plan);
     if let Some(launch) = el("council-launch") {
         let angry = city.angry();
         let overdue = accords.active.iter().flatten().any(|promise| promise.due <= city.day);
-        let notice = if angry.value < 26.0 { format!("{}已不愿合作", angry.name) }
+        let notice = if let Some(terms) = city.ultimatum_text() { terms }
+            else if angry.value < 26.0 { format!("{}已不愿合作", angry.name) }
             else if overdue { "今日有约到期".into() } else { "查看各方约定".into() };
         let _ = launch.set_attribute("title", &notice);
-        let _ = launch.set_attribute("data-concern", if angry.value < 26.0 || overdue { "true" } else { "false" });
+        let warn = city.polity.ultimatum.is_some() || angry.value < 26.0 || overdue;
+        let _ = launch.set_attribute("data-concern", if warn { "true" } else { "false" });
     }
     let letters = city.neighbors.pending();
     let label = if letters > 0 { format!("邻县 {letters}") } else { "邻县".to_string() };
@@ -146,79 +258,23 @@ pub fn render(
 
     // 汛情：水位与四段堤
     set_text("pcr-sub", season(city.day));
-    let dike_at = (city.dike / 10.8 * 100.0).min(100.0);
-    let water_at = (city.water / 10.8 * 100.0).min(100.0);
     let margin = city.bank_clearance(city.critical_bank());
     if let Some(ui) = el("ui") {
         let cl = ui.class_list();
         let _ = if margin < 0.6 { cl.add_1("flood-close") } else { cl.remove_1("flood-close") };
     }
-    let danger = if margin < 0.5 {
-        "hot"
-    } else if margin < 1.2 {
-        "warm"
-    } else {
-        ""
-    };
     let mut g = String::new();
     g.push_str(&crest_card_html(city));
     g.push_str(&format!(
-        "<div class=\"g {}\"><div class=\"gl\"><span>水位</span><b>{:.2} 丈</b></div>\
-         <div class=\"bar\"><i style=\"width:{}%\"></i><u style=\"left:{}%\"></u></div></div>",
-        if danger.is_empty() { "ok" } else { "bad" },
-        city.water,
-        water_at,
-        dike_at
+        "<div class=\"g water-reading\"><div class=\"gl\"><span>河道水位</span><b>{:.2} 丈</b></div></div>",
+        city.water
     ));
-    g.push_str("<div class=\"secs\">");
-    for i in 0..4 {
-        let sec = &city.sections[i];
-        let cls = if city.water >= sec.dike {
-            "sec hot"
-        } else if city.water > sec.dike - 0.35 || sec.wet > 78.0 {
-            "sec warm"
-        } else {
-            "sec"
-        };
-        let (mark, mcls) = if city.water >= sec.dike {
-            ("漫".to_string(), "hz hot")
-        } else if sec.wet > 78.0 {
-            ("渗".to_string(), "hz warn")
-        } else {
-            (format!("{:.0}", sec.wet), "hz")
-        };
-        g.push_str(&format!(
-            "<div class=\"{}\"><span class=\"sn\">{}</span><span class=\"sh\">{:.2}</span>\
-             <div class=\"sbar\"><i style=\"width:{}%\"></i></div><span class=\"{}\">{}</span></div>",
-            cls,
-            SEC_NAMES[i],
-            sec.dike,
-            pct(sec.wet),
-            mcls,
-            mark
-        ));
-    }
-    g.push_str("</div>");
-    g.push_str(&forecast_html(city));
     set_html("gauges", &g);
+    set_html("gauge-detail", &bank_readings(city, phase_plan));
+    set_html("rain-outlook", &forecast_html(city));
 
     // 城中
-    let grain_days = city.grain / city.daily_grain_need().max(1.0);
-    let grain_cls = if grain_days < 8.0 { "low" } else { "" };
-    let silver_cls = if city.silver < 500.0 { "low" } else { "" };
     let mut s = String::new();
-    s.push_str("<div class=\"flabel\">备汛</div>");
-    s.push_str(&stat("仓粮", &fmt_n(city.grain), "石", grain_cls, &format!(
-        "每日耗粮约{}石，眼下约可支{:.0}日。少于八日之粮，民心会转坏；断粮就要出饿殍。籴粮、劝分、请赈都能补仓。",
-        fmt_n(city.daily_grain_need()), grain_days
-    )));
-    s.push_str(&stat("库银", &fmt_n(city.silver), "两", silver_cls,
-        "发差、买料、堵口都要现银。商税每日进项；民心与市面越差，税越少。"));
-    s.push_str(&stat("夫役", &format!("{:.0}", city.labor), "人", "",
-        "每日清晨回补。筑堤、巡堤、堵口都占人；征夫能添人，但农户会积怨。"));
-    s.push_str(&stat("备秸料", &city.bundles.to_string(), "垛",
-        if city.bundles < 2 { "down" } else { "" },
-        "挂缆一次耗二垛，填漏压实再耗一垛。汛峰前料不凑手，口门就压不住。"));
     let price_note = if city.price >= 0.80 {
         "价高 · 民心日损"
     } else if city.price >= 0.68 {
@@ -229,19 +285,23 @@ pub fn render(
         "市面尚平"
     };
     s.push_str(&format!(
-        "<div class=\"market\" title=\"米价过八钱，民心每日下磨；过六钱八，民力渐紧。开仓平粜能压价，籴粮则把价再抬高。\"><span>米价</span><b>{:.2}</b><small>两/石</small><i>平粜得 {:.0} 两 · {}</i></div>",
+        "<div class=\"market\" title=\"开仓平粜能压价，籴粮则可能抬价。\"><div class=\"market-rate\"><span>米价</span><b>{:.2} <small>两／石</small></b></div>\
+         <p><span>{}</span><span>平粜预计进银 {} 两</span></p></div>",
         city.price,
-        city.sell_gain(),
-        price_note
+        price_note,
+        fmt_n(city.sell_gain())
     ));
-    s.push_str("<div class=\"minor\"><div class=\"flabel\">城中杂事</div>");
+    s.push_str("<div class=\"minor\"><div class=\"flabel\">民生与方略</div>");
     s.push_str(&stat("人口", &fmt_wan(city.pop), "口", "",
         "决口、疫病、饥荒都会减人。少于初时的三成半，城就空了。"));
     s.push_str(&format!(
-        "<div class=\"stat\" title=\"{}\"><span>方略</span><b>{}</b></div>",
+        "<div class=\"stat\" data-stat=\"方略\" title=\"{}\"><span>方略</span><b>{}</b></div>",
         city.strategy_note(),
         city.strategy_name()
     ));
+    if city.strategy != 0 {
+        s.push_str(&format!("<p class=\"strategy-effect\">{}</p>", city.strategy_note()));
+    }
     s.push_str(&format!(
         "<div class=\"flabel\">民情</div><div class=\"facs\">{}</div>",
         city.factions
@@ -333,14 +393,13 @@ pub fn render(
     }
     s.push_str("</div>");
     set_html("stats", &s);
-    set_text("pst-sub", &format!("户口 {}", cn_wan(city.pop)));
 
     if let Some(side) = council {
         render_council(city, accords, side);
     } else if neighbors_open {
         render_neighbors(city, watch);
     } else {
-        render_order_book(city, watch, phase_plan, place, draft);
+        render_order_book(city, watch, desk, phase_plan, place, draft);
     }
 
     // 奏报
@@ -369,26 +428,25 @@ pub fn render_personal(desk: &Desk, city: &City, watch: &Watch, place: u8, visib
     set_text("personal-place", ["堤上", "衙内", "市井"][place as usize]);
     let active = watch.active(Lane::Magistrate);
     let lead = match place {
-        0 => "选一段去看堤脚。查到渗痕才能就地抢护。",
-        1 => "核清今夜的口粮，再决定要不要往高仓留一批粮。",
-        _ => "亲自问棚户，核清谁还领不到粮、哪里排不开队。",
+        0 => "选一段看堤脚。若查出险情，可在该段拟批里挑「护住险脚」。",
+        1 => "核清存粮和今夜口粮。核验后可在衙内差务里调粮入高仓。",
+        _ => "问清谁还领不到粮、哪里排不开队，再在市井差务里拟批急粥或分队。",
     };
     let text = if let Some(job) = active {
-        let where_to = job.place().unwrap_or("");
-        format!("{}{} · 预计 {:02}:00 办完，差事同时推进。", where_to, job.name(), job.due % 24)
+        format!("你正在{}，预计 {} 办完。各班照常办差。", personal_job_label(job), due_clock(watch, job.due))
     } else if let Some((time, message)) = note {
         format!("{}日 {:02}:00 · {}", time / 24 + 1, time % 24, message)
     } else { lead.to_string() };
     set_text("personal-note", &text);
 
-    let action = |task: Task, id: &str, label: &str, cost: &str| {
+    let action = |task: Task, label: &str| {
         let lack = pause_notice.or_else(|| {
-            if active.is_some() { Some("知县尚在办事") } else { desk.unavailable(task, city) }
+            if active.is_some() { Some("你正在亲办另一件事") } else { desk.unavailable(task, city) }
         });
-        let detail = lack.unwrap_or(cost);
+        let detail = lack.unwrap_or("你亲办 · 1小时");
         format!(
             r#"<button type="button" class="personal-action" data-act="personal" data-id="{}" data-i="{}"{}><span>{}</span><small>{}</small></button>"#,
-            id, task.bank().unwrap_or(0),
+            task.action_id(), task.bank().unwrap_or(0),
             if lack.is_some() { " disabled" } else { "" },
             label, detail
         )
@@ -398,22 +456,14 @@ pub fn render_personal(desk: &Desk, city: &City, watch: &Watch, place: u8, visib
     match place {
         0 => {
             for (i, bank) in SEC_NAMES.iter().enumerate() {
-                if desk.surveyed[i] == city.day && desk.unavailable(Task::Brace(i), city).is_none() {
-                    actions.push_str(&action(Task::Brace(i), "brace", &format!("护{}", bank), "2小时 · 银45 · 夫6"));
-                } else {
-                    actions.push_str(&action(Task::Survey(i), "survey", &format!("勘{}", bank), "1小时"));
-                }
+                actions.push_str(&action(Task::Survey(i), &format!("勘{}堤脚", bank)));
             }
         }
         1 => {
-            actions.push_str(&action(Task::CountGrain, "count", "清点仓粮", "1小时"));
-            actions.push_str(&action(Task::StoreGrain, "store", "转运至高仓", "2小时 · 粮300 · 夫6"));
-            actions.push_str(&action(Task::OpenReserve, "release", "取回高仓粮", &format!("1小时 · 存有{:.0}石", desk.reserve)));
+            actions.push_str(&action(Task::CountGrain, "清点仓粮"));
         }
         _ => {
-            actions.push_str(&action(Task::VisitShelter, "visit", "走访粥棚", "1小时"));
-            actions.push_str(&action(Task::ServePorridge, "porridge", "添一锅急粥", "1小时 · 粮220 · 夫5"));
-            actions.push_str(&action(Task::SplitQueue, "queue", "分棚错队", "2小时 · 夫8"));
+            actions.push_str(&action(Task::VisitShelter, "走访粥棚"));
         }
     }
     set_html("personal-actions", &actions);
@@ -449,12 +499,19 @@ fn render_watch(city: &City, watch: &Watch, plan: bool, picking: bool, running: 
     let mut jobs = String::new();
     for lane in watch::LANES {
         let active = watch.active(lane);
+        let player = lane == Lane::Magistrate;
         let (text, left, pct, contrast) = match active {
+            Some(j) if player => (
+                format!("正在{}", personal_job_label(j)),
+                format!("还要{}小时", j.due.saturating_sub(watch.time)),
+                j.progress(watch.time) * 100.0,
+                "working",
+            ),
             Some(j) => (j.place().filter(|p| !j.name().contains(p)).map_or_else(||j.name().into(),|p|format!("{} · {}",p,j.name())), format!("还要{}小时", j.due.saturating_sub(watch.time)), j.progress(watch.time) * 100.0, "working"),
-            None => ("候命".into(), String::new(), 0.0, ""),
+            None => ((if player { "未安排亲办" } else { "候命" }).into(), String::new(), 0.0, ""),
         };
         jobs.push_str(&format!(r#"<div class="work {} {}"><i style="width:{:.0}%"></i><small>{}</small><b>{}</b><span>{}</span></div>"#,
-            lane.css(), contrast, pct, lane.word(), text, left));
+            lane.css(), contrast, pct, if player { "你" } else { lane.word() }, text, left));
     }
     set_html("work-lines", &jobs);
     show("mouth-controls",city.breach>0);
@@ -511,24 +568,33 @@ fn render_watch(city: &City, watch: &Watch, plan: bool, picking: bool, running: 
     if let Some(board) = el("river-board") {
         let _=board.set_attribute("data-flood",if city.flood>0.0 {"active"}else{"clear"});
         let _=board.set_attribute("data-camp",if city.evacuated || city.sheltered>0.0 {"lit"}else{"empty"});
-        let _=board.set_attribute("data-closure",if city.breach>0 {"open"}else{"none"});
+        let affected_bank = if city.breach > 0 { city.breach_sec } else { city.critical_bank() };
+        let _ = board.set_attribute("data-impact", &affected_bank.to_string());
         let dl = (city.water + 0.4 - city.dike).clamp(0.0, 0.80) / 0.80;
         let _ = board.set_attribute("data-light", if hour < 5 || hour > 18 { "night" } else { "day" });
         let p=watch.active(Lane::Boat).map_or(0.0,|j|j.progress(watch.time));
         let _=board.set_attribute("style",&format!("--crest:{:.2};--boat-on:{}",dl, if watch.busy(Lane::Boat){1}else{0}));
         if let Some(dot)=el("river-boat") {
-            let x=44.0+315.0*p; let y=83.0+11.0*(p*5.5-0.6).sin();
+            let x = 28.0 + 368.0 * p;
+            let y = 87.0 + 28.0 * p - 85.0 * p * p;
             let _=dot.set_attribute("style",&format!("transform:translate({:.1}px,{:.1}px)",x,y));
         }
     }
-    for (i, sec) in city.sections.iter().enumerate() {
+    for (i, name) in SEC_NAMES.iter().enumerate() {
         let id = format!("bank-{}",i);
         if let Some(btn) = el(&id) {
-            let difficult = city.bank_clearance(i) <= 0.55 || sec.wet > 75.0;
             let working = watch.active(Lane::Dike).and_then(|job| job.target()) == Some(i);
-            let _ = btn.set_attribute("data-state", if working { "working" } else if difficult { "warning" } else { "quiet" });
-            let _ = btn.set_attribute("aria-label", &format!("查看{}并拟批加筑，当前{}",SEC_NAMES[i], if working {"在筑"} else if difficult {"险"} else {"暂稳"}));
-            set_text(&format!("bank-mark-{}",i),if working {"工"}else if difficult {"险"}else{""});
+            let (state, status, badge) = match bank_status(city, i) {
+                "breach" => ("breach", "口门未合".into(), "决口"),
+                "over" => ("warning", clearance_label(city.bank_clearance(i)), "漫"),
+                _ if working => ("working", "施工中".into(), "工"),
+                "close" => ("warning", clearance_label(city.bank_clearance(i)), "险"),
+                "soaked" => ("warning", "浸透偏深".into(), "湿"),
+                _ => ("quiet", clearance_label(city.bank_clearance(i)), ""),
+            };
+            let _ = btn.set_attribute("data-state", state);
+            let _ = btn.set_attribute("aria-label", &format!("查看{name}拟批，{status}"));
+            set_text(&format!("bank-mark-{i}"), badge);
             if plan { let _=btn.remove_attribute("disabled"); }
             else { let _=btn.set_attribute("disabled",""); }
         }
@@ -662,9 +728,9 @@ fn stat(label: &str, value: &str, unit: &str, cls: &str, tip: &str) -> String {
 }
 
 #[derive(Clone, Copy)]
-pub struct Draft {
-    pub order: &'static OrderDef,
-    pub bank: Option<usize>,
+pub enum Draft {
+    Ordinary { order: &'static OrderDef, bank: Option<usize> },
+    Field(Task),
 }
 
 struct DutyGroup {
@@ -701,61 +767,210 @@ fn crew_status(watch: &Watch, lane: Lane) -> String {
     })
 }
 
-fn arrival(watch: &Watch, due: u32) -> String {
-    let day = if due / 24 > watch.time / 24 { "明日 " } else { "" };
-    format!("{}{:02}:00 回报", day, due % 24)
+fn personal_job_label(job: watch::Job) -> String {
+    match job.work {
+        Work::CountyCase(id, option) => story::find(id).and_then(|case| case.options.get(option))
+            .map_or_else(|| job.name().into(), |order| order.label.into()),
+        Work::Personal(Task::Survey(bank)) => format!("查看{}的堤脚", SEC_NAMES[bank]),
+        _ => job.name().into(),
+    }
 }
 
-pub fn field_guide(city: &City, watch: &Watch, story: &Story, visible: bool, place: u8, read_first: bool, gate_ready: bool) {
-    let first_case = story::find(1).map(|case| story.state(case));
+fn due_clock(watch: &Watch, due: u32) -> String {
+    let day = if due / 24 > watch.time / 24 { "明日 " } else { "" };
+    format!("{}{:02}:00", day, due % 24)
+}
+
+fn arrival(watch: &Watch, due: u32) -> String {
+    format!("{} 回报", due_clock(watch, due))
+}
+
+fn unanswered_river_report<'a>(watch: &Watch, desk: &Desk, receipts: &'a [crate::folio::Receipt]) -> Option<&'a crate::folio::Receipt> {
+    receipts.iter().rev().find(|receipt| receipt.title == "堤下异响").filter(|receipt| {
+        watch.time.saturating_sub(receipt.time) < 24 && desk.last_patrol.is_none_or(|time| time <= receipt.time)
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DeskIntro {
+    Legacy,
+    Handoff,
+    River,
+    Supplies,
+    Market,
+    Full,
+}
+
+impl DeskIntro {
+    fn panel(self) -> Option<&'static str> {
+        match self {
+            Self::Handoff => Some("handoff"),
+            Self::River => Some("river"),
+            Self::Supplies => Some("supplies"),
+            Self::Market => Some("market"),
+            Self::Legacy | Self::Full => None,
+        }
+    }
+
+    pub fn next(self) -> Option<(&'static str, Self)> {
+        match self {
+            Self::Handoff => Some(("river", Self::River)),
+            Self::River => Some(("supplies", Self::Supplies)),
+            Self::Supplies => Some(("market", Self::Market)),
+            Self::Market => Some(("neighbors", Self::Full)),
+            Self::Legacy | Self::Full => None,
+        }
+    }
+}
+
+pub fn desk_intro_layout(step: DeskIntro) {
+    let Some(root) = el("ui") else { return; };
+    let previous = root.get_attribute("data-desk-intro");
+    let next = step.panel();
+    if previous.as_deref() == next { return; }
+    match next {
+        Some(panel) => { let _ = root.set_attribute("data-desk-intro", panel); }
+        None => { let _ = root.remove_attribute("data-desk-intro"); }
+    }
+    let open = |id| { if let Some(details) = el(id) { let _ = details.set_attribute("open", ""); } };
+    if step == DeskIntro::River { open("levee-conditions"); }
+    if step == DeskIntro::Market { open("city-ledger"); }
+}
+
+pub fn desk_intro_note(step: DeskIntro) -> bool {
+    let Some((action, _)) = step.next() else { return false; };
+    let (speaker, title, line, label) = match step {
+        DeskIntro::Handoff => ("老杜 · 堤上", "四段堤各有水线",
+            "东堤这两根桩只管这一处。大人请看图，哪段的水快贴到堤顶，今夜就多留一班人。", "摊开河防图"),
+        DeskIntro::River => ("老杜 · 堤上", "先看水离堤顶几尺",
+            "图上点一段堤，就能看它的拟批。「余几尺」只管水到没到顶。夜里听见闷响、堤脚渗水带沙，都值得派人去看。", "去衙内看钱粮与差务"),
+        DeskIntro::Supplies => ("仓吏 · 签押房", "工料要从库里支",
+            "右手那本账能看出主仓够吃几日。每件差事要多少银、哪班人去、几时回，拟批上都写着。", "去市井看城中明细"),
+        DeskIntro::Market => ("赵五 · 市井", "有粮还得领得到",
+            "城南还有人买不到米。先看左手的米价，再到五方议事听各家缺什么。差房那本邻县簿，还记着能往哪儿借船。", "翻开邻县簿"),
+        DeskIntro::Legacy | DeskIntro::Full => return false,
+    };
+    set_html("field-guide", &format!(
+        "<span class=\"desk-intro-speaker\">{speaker}</span><h3>{title}</h3><p>{line}</p>\
+         <button type=\"button\" class=\"arrival-next\" data-act=\"desk-unfold\" data-id=\"{action}\">{label}</button>\
+         <button type=\"button\" class=\"arrival-skip\" data-act=\"desk-unfold\" data-id=\"full\">展开全部面板</button>"
+    ));
+    show("field-guide", true);
+    true
+}
+
+pub fn arrival_guide(watch: &Watch, story: &Story, visible: bool, field_first: bool) -> bool {
+    let step = if visible { story::find(1).map(|case| story.state(case)) } else { None };
+    let contents = match step {
+        Some(Status::Open { .. }) => Some(("report", "老杜在东堤等你",
+            if field_first { "新接县印，东堤昨夜就伤了两根桩。先听老杜怎么说，看船还能不能照旧靠岸。" }
+            else { "方略已定。先去看断桩，弄清船还能不能照旧靠岸。" }.into(),
+            "county-open", "", 1, "接东堤来报")),
+        Some(Status::Working(_)) => watch.jobs.iter()
+            .find(|job| matches!(job.work, Work::CountyCase(1, _)))
+            .map(|job| if job.lane == Lane::Magistrate {
+                ("wait", "你正在东堤",
+                    format!("{}，预计 {} 办完。下方时牌会显示你的进度。", personal_job_label(*job), due_clock(watch, job.due)),
+                    "end", "", 0, "完成勘验")
+            } else {
+                ("wait", "东堤已交办",
+                    format!("{}已领差，预计{}。下方时牌会显示进度。", job.lane.word(), arrival(watch, job.due)),
+                    "end", "", 0, "等东堤回报")
+            }),
+        Some(Status::Done(_)) => Some(("receipt", "东堤回报到了",
+            "先查这件差的回执，看看人去了哪里、事办到哪一步。".into(),
+            "county-book", "first-case", 0, "看这件差的结果")),
+        _ => None,
+    };
+    if let Some(ui) = el("ui") {
+        if let Some((state, ..)) = contents.as_ref() {
+            let _ = ui.set_attribute("data-arrival", state);
+        } else {
+            let _ = ui.remove_attribute("data-arrival");
+        }
+    }
+    let Some((_, title, note, act, id, index, label)) = contents else { return false; };
+    set_html("field-guide", &format!(
+        "<h3>{title}</h3><p>{note}</p>\
+         <button type=\"button\" class=\"arrival-next\" data-act=\"{act}\" data-id=\"{id}\" data-i=\"{index}\">{label}</button>\
+         <button type=\"button\" class=\"arrival-skip\" data-act=\"arrival-skip\">自由办理</button>"
+    ));
+    show("field-guide", true);
+    true
+}
+
+pub fn strategy_prompt() {
+    set_html("field-guide", "<h3>师爷把三张单子摊开</h3><p>查过堤，也看过库银了。接下来可议该先安置、分水还是护堤。手上有急差，也可以照常去办。</p>\
+        <button type=\"button\" data-act=\"strategy-open\">比较三种做法</button>");
+    show("field-guide", true);
+}
+
+pub fn field_guide(city: &City, watch: &Watch, desk: &Desk, receipts: &[crate::folio::Receipt], visible: bool, place: u8, gate_ready: bool) -> bool {
     let first_letter = city.neighbors.list.iter().filter(|n| n.times == 1)
         .filter_map(|n| n.ask.map(|ask| (n.name, ask.due))).min_by_key(|(_, due)| *due);
     let open_breach = city.breach > 0 && city.mouth < 3;
     let mut cue = String::new();
     if !visible {
         show("field-guide", false);
-        return;
+        return false;
     }
     if open_breach && city.river_decided && place != 0 {
         cue = "<h3>口门待修</h3><p>去堤上看堵口进行到哪一步，以及河工、秸料还缺什么。</p>\
-            <button type=\"button\" data-act=\"scene\" data-i=\"0\">查看堵口工序</button>".into();
+            <button type=\"button\" data-act=\"scene\" data-i=\"0\">查看堵口工序</button>\
+            <button type=\"button\" class=\"field-observe\" data-tour-open=\"breach\">怎么看工序</button>".into();
     } else if city.day == 12 && !gate_ready && place != 0
         && watch.hour() + gate::PREP_HOURS <= gate::OPEN && !watch.busy(Lane::Dike) {
         cue = "<h3>南门天黑前要备砖</h3><p>去堤上看能否把砖先送到近埠。提前搬好，傍晚船程就能少一小时。</p>\
-            <button type=\"button\" data-act=\"scene\" data-i=\"0\">去看南门备砖</button>".into();
-    } else if !open_breach && !read_first {
-        cue = match first_case {
-            Some(Status::Open { .. }) => "<h3>老杜等你看东堤</h3><p>打开来报，先看老杜指的桩和旧水线，再决定差谁去办。</p>\
-                <button type=\"button\" data-act=\"county-open\" data-i=\"1\">接老杜的来报</button>".into(),
-            Some(Status::Working(_)) => "<h3>第一件县案已交办</h3><p>衙门时牌上可看当差人和回报时辰。等回报时，也可找另一班人办事。</p>\
-                <button type=\"button\" data-act=\"end\">候至有事</button>".into(),
-            Some(Status::Done(_)) => "<h3>东堤有回执了</h3><p>核对最初的批示、实际回报和耗用的工料。</p>\
-                <button type=\"button\" data-act=\"county-book\" data-id=\"first-case\">核对第一份回执</button>".into(),
-            _ => String::new(),
-        };
+            <button type=\"button\" data-act=\"scene\" data-i=\"0\">去看南门备砖</button>\
+            <button type=\"button\" class=\"field-observe\" data-tour-open=\"gate-prep\">备砖影响什么</button>".into();
+    }
+    if let Some(ultimatum) = city.polity.ultimatum.filter(|_| cue.is_empty()) {
+        let action = match ultimatum.kind { 0 => "粮行可能罢市", 1 => "堤工可能抗役", _ => "粮行有遭抢之虞" };
+        let terms = city.ultimatum_text().unwrap_or_default();
+        cue = format!("<h3>两方联呈，已有期限</h3><p>{terms}若未谈妥或未办到，{action}。先看两方卡在哪件事上。</p>\
+            <button type=\"button\" data-act=\"council\" data-i=\"{}\">听联呈一方的诉求</button>", ultimatum.a);
     }
     if cue.is_empty() && !open_breach {
-        cue = if let Some((name, due)) = first_letter {
-            format!("<h3>{name}来信</h3><p>第 {} 日夜前回覆。翻开邻县簿，先算全应和半应各要占多少人手。</p>\
-                <button type=\"button\" data-act=\"neighbors\">去看邻县来信</button>", due.saturating_sub(1))
+        let river_report = unanswered_river_report(watch, desk, receipts);
+        let pending_letter = first_letter.filter(|(_, due)| river_report.is_none() || *due <= city.day + 1);
+        cue = if let Some((name, due)) = pending_letter {
+            format!("<h3>{name}来信</h3><p>第 {} 日夜前回覆。翻开邻县簿，对照两种办差办法的时辰和开销。</p>\
+                <button type=\"button\" data-act=\"neighbors\">去看邻县来信</button>\
+                <button type=\"button\" class=\"field-observe\" data-tour-open=\"neighbors\">怎么看来信</button>", due.saturating_sub(1))
         } else if city.plague >= 30.0 {
-            "<h3>棚户里开始传病</h3><p>衙门可调人施药。若差房被占，知县也能在市井亲自分棚错队。</p>\
+            "<h3>棚户里开始传病</h3><p>施药可缓解疫病。若病棚门口拥挤，可先走访确认，再派差房分队。</p>\
                 <button type=\"button\" data-act=\"guide-order\" data-id=\"medicine\" data-i=\"2\">查看施药的代价</button>\
-                <button type=\"button\" data-act=\"guide-personal\" data-id=\"queue\" data-i=\"2\">到粥棚分队</button>".into()
+                <button type=\"button\" data-act=\"field-guide\" data-id=\"queue\">查看分棚拟批</button>\
+                <button type=\"button\" class=\"field-observe\" data-tour-open=\"plague\">疫势怎么看</button>".into()
         } else if city.grain < city.daily_grain_need() * 10.0 {
-            format!("<h3>仓粮转紧</h3><p>以今夜用量估算，主仓还能撑约 {:.0} 日。买粮要等船回；请赈要看朝誉。</p>\
+            format!("<h3>仓粮转紧</h3><p>按今夜用量，主仓约可支 {:.0} 日。冲仓或临时发赈都会缩短这段时间，买粮也要等船到岸。</p>\
                 <button type=\"button\" data-act=\"guide-order\" data-id=\"buygrain\" data-i=\"2\">查看购粮</button>\
-                <button type=\"button\" data-act=\"guide-order\" data-id=\"relief\" data-i=\"1\">查看请赈条件</button>",
+                <button type=\"button\" data-act=\"guide-order\" data-id=\"relief\" data-i=\"1\">查看请赈条件</button>\
+                <button type=\"button\" class=\"field-observe\" data-tour-open=\"grain\">怎么看口粮</button>",
                 city.grain / city.daily_grain_need().max(1.0))
-        } else if city.day >= 3 && !watch.busy(Lane::Dike) && city.sections.iter().any(|section| section.hazard > 0.30) {
-            "<h3>有堤段需要查险</h3><p>新土下的渗流会削弱堤脚。查过险情，再决定哪里值得增筑或压护。</p>\
-                <button type=\"button\" data-act=\"guide-order\" data-id=\"inspect\" data-i=\"0\">查看巡堤差令</button>".into()
+        } else if let Some(receipt) = river_report {
+            let next = if watch.active(Lane::Dike).is_some_and(|job| matches!(job.work, Work::Order(ticket) if ticket.def.id == "inspect")) {
+                "河工已经在巡，到时读回报。"
+            } else {
+                "夜报只是线索，巡验后再定患处。水还没到堤顶，堤脚也可能先出险。"
+            };
+            let inspect = if watch.busy(Lane::Dike) { "" } else {
+                "<button type=\"button\" data-act=\"guide-order\" data-id=\"inspect\" data-i=\"0\">查看巡堤差令</button>"
+            };
+            format!("<h3>夜报 · 堤下异响</h3><p>{}</p><p>{next}</p>{inspect}\
+                <button type=\"button\" class=\"field-observe\" data-act=\"guide-personal\" data-id=\"survey\" data-i=\"0\">去堤上看亲勘入口</button>", receipt.note)
+        } else if desk.needs_shelter_recheck(city) {
+            let note = if city.flood > 0.0 { "积水未退，先问哪几户没领到粮、哪处队伍挤住了病棚口。" }
+                else { "高地已接来一批人。先问谁领不到粥、哪处排不开队，免得棚户挤久了才发现病势在长。" };
+            format!("<h3>先去问问棚户</h3><p>{note}</p>\
+                <button type=\"button\" data-act=\"guide-personal\" data-id=\"visit\" data-i=\"2\">去市井看走访入口</button>")
         } else {
             String::new()
         };
     }
     show("field-guide", !cue.is_empty());
     if !cue.is_empty() { set_html("field-guide", &cue); }
+    !cue.is_empty()
 }
 
 fn order_lack(city: &City, watch: &Watch, order: &OrderDef, bank: Option<usize>) -> Option<&'static str> {
@@ -803,10 +1018,9 @@ fn render_council(city: &City, accords: &Accords, side: usize) {
     let note = reason.filter(|_| !active).map_or_else(String::new, |why| format!("<p class=\"dispatch-warning\">{why}</p>"));
     let (want, hold) = faction_agenda(side);
     let effect = faction_effect(city, side);
-    let allied = city.polity.ultimatum.filter(|u| u.a == side || u.b == side).map(|u| {
-        let other = if u.a == side { u.b } else { u.a };
-        format!("<p class=\"dispatch-warning\">眼下与{}联手，第{}日等县里答复。</p>", SIDES[other].name, u.due)
-    }).unwrap_or_default();
+    let allied = city.polity.ultimatum.filter(|u| u.a == side || u.b == side)
+        .and_then(|_| city.ultimatum_text())
+        .map(|terms| format!("<p class=\"dispatch-warning\">{terms}</p>")).unwrap_or_default();
     show("order-book", true);
     set_text("order-room", "五方议事");
     set_text("ord-sub", state);
@@ -833,6 +1047,10 @@ fn render_neighbors(city: &City, watch: &Watch) {
     let pending = city.neighbors.pending();
     let sub = if pending > 0 { format!("{pending} 封待覆") } else { "暂无来信".to_string() };
     set_text("ord-sub", &sub);
+    if city.neighbors.historical {
+        render_river_neighbors(city, watch);
+        return;
+    }
     let mut html = format!(
         "<p class=\"dispatch-context\">朝誉 {:.0} · 三县均值 {:.0} · 第 {} 日抚台下考，按当下来往预计 {:+.1}。报灾请赈要朝誉 45，低于 15 罢官，65 以上部议从优。</p>",
         city.court, city.neighbors.avg(), city.neighbors.exam_day, city.neighbors.projected()
@@ -858,7 +1076,7 @@ fn render_neighbors(city: &City, watch: &Watch) {
                     let comment = lack.map_or(String::new(), |why| format!(" disabled title=\"{why}\""));
                     let half = *action == "nb-half";
                     let duration = if complaint || *action == "nb-refuse" { String::new() } else {
-                        (neighbors::Aid { county: i, kind: ask.kind, half }).work()
+                        neighbors::Aid::new(city, i, ask.kind, half).work()
                             .map_or(String::new(), |(_, hours, _)| format!(" · {hours}小时"))
                     };
                     let detail = lack.map_or(String::new(), |why| format!(" · {why}"));
@@ -866,11 +1084,12 @@ fn render_neighbors(city: &City, watch: &Watch) {
                 }).collect::<String>();
                 let full = neighbors::full_text(ask.kind);
                 let half = neighbors::half_text(ask.kind).map_or(String::new(), |text| format!("<p class=\"nb-cost\">{text}</p>"));
+                let hours = ask.due.saturating_sub(1).saturating_mul(24).saturating_sub(watch.time);
+                let stamp = crate::folio::neighbor_severity(ask.kind, hours).stamp();
                 body.push_str(&format!(
-                    "{}<p class=\"nb-ask\">{message}</p><p class=\"nb-cost\">{full}</p>{half}\
-                     <div class=\"nb-actions\">{controls}</div><p class=\"nb-due\">限第 {} 日夜前回覆</p>",
-                    crate::folio::picture(crate::folio::neighbor(ask.kind)),
-                    ask.due.saturating_sub(1),
+                    "<p class=\"nb-due case-heading-meta\">{stamp}<span>限第 {} 日夜前回覆</span></p>{}<p class=\"nb-ask\">{message}</p><p class=\"nb-cost\">{full}</p>{half}\
+                     <div class=\"nb-actions\">{controls}</div>",
+                    ask.due.saturating_sub(1), crate::folio::picture(crate::folio::neighbor(ask.kind)),
                 ));
                 if n.times == 1 {
                     let instruction = if complaint { "先看申辩的花费，再决定申辩或承认。过期会按承认处理。" }
@@ -894,23 +1113,108 @@ fn render_neighbors(city: &City, watch: &Watch) {
     set_html("orders", &html);
 }
 
-fn render_order_book(city: &City, watch: &Watch, plan: bool, place: u8, draft: Option<Draft>) {
+fn render_river_neighbors(city: &City, watch: &Watch) {
+    use std::fmt::Write;
+    use crate::neighbor_cases;
+    let mut html = format!(
+        r#"<div class="nb-river-intro"><p>看哪条路断、哪一班人腾得出，再办邻县来函。</p>
+        <button type="button" data-atlas-open="neighbors" aria-haspopup="dialog">看三县方位</button>
+        <span>朝誉 {:.0}</span></div>"#, city.court);
+    let mut order = [0, 1, 2];
+    order.sort_by_key(|&i| city.neighbors.list[i].ask.map_or(u32::MAX, |ask| ask.due));
+    for i in order {
+        let n = &city.neighbors.list[i];
+        let _ = write!(html, "<section class=\"nb-card{}\"><header><b>{}</b><span>{}</span><em>关系 {:.0}</em></header>",
+            if n.ask.is_some() { " hot" } else { "" }, n.name, n.seat, n.relation);
+        if let Some((ask, case)) = n.ask.and_then(|ask| neighbor_cases::get(ask.kind).map(|case| (ask, case))) {
+            let hours = ask.due.saturating_sub(1).saturating_mul(24).saturating_sub(watch.time);
+            let stamp = crate::folio::neighbor_severity(ask.kind, hours).stamp();
+            let _ = write!(html,
+                r#"<h3 class="nb-case-title case-heading-meta">{stamp}<span>{}</span></h3><p class="nb-due">第 {} 日夜前回覆</p>
+                <p class="nb-ask">{}</p><p class="nb-cost">{}</p>
+                <button type="button" class="nb-atlas" data-atlas-open="{}">看地点与河路</button>
+                <div class="nb-river-actions">"#,
+                case.title, ask.due.saturating_sub(1), case.notice, case.description, case.atlas);
+            for (ix, choice) in case.choices.iter().enumerate() {
+                let lack = neighbors::lack(city, watch, i, ix == 1);
+                let aid = neighbors::Aid::new(city, i, ask.kind, ix == 1);
+                let hours = aid.work().map_or(choice.hours, |(_, hours, _)| hours);
+                let mut costs = format!("{} · {}小时", choice.lane.word(), hours);
+                if aid.known_route { costs.push_str(" · 沿上次会测路线，少走2小时"); }
+                for (label, amount, unit) in [
+                    ("银", choice.silver, "两"), ("粮", choice.grain, "石"),
+                    ("夫", u16::from(choice.crew), "人"), ("秸料", u16::from(choice.bundles), "垛"),
+                ] {
+                    if amount > 0 { let _ = write!(costs, " · {label}{amount}{unit}"); }
+                }
+                let reason = lack.map_or_else(String::new, |why| {
+                    watch.active(choice.lane).map_or_else(|| why.to_string(), |job|
+                        format!("{why}，{}", arrival(watch, job.due)))
+                });
+                let _ = write!(html,
+                    r#"<button type="button" data-act="{}" data-i="{i}"{}>
+                    <strong>{}</strong><small>{costs}</small><span>{}</span>{}</button>"#,
+                    if ix == 0 { "nb-full" } else { "nb-half" },
+                    if lack.is_some() { " disabled" } else { "" },
+                    choice.label, choice.effect, if reason.is_empty() { String::new() } else { format!("<em>{reason}</em>") });
+            }
+            let _ = write!(html,
+                r#"<button type="button" data-act="nb-refuse" data-i="{i}">复函说明本县难以抽调</button></div>
+                <details class="nb-evidence"><summary>史料与改编</summary>
+                <p>链接可查水路、应对与机构。工期、人数、代价与两县会签细节为游戏设定。</p>"#);
+            for id in case.evidence {
+                let _ = write!(html, "<button type=\"button\" class=\"nb-atlas\" data-archive=\"{id}\">查看 {id}</button>");
+            }
+            html.push_str("</details>");
+        } else {
+            let _ = write!(html, "<p class=\"nb-quiet\">{}</p>", n.last);
+            if n.times == 0 {
+                let concern = ["汛峰将至，互报水位。东段进水后，另议接应。", "北岸看汛势、险脚和夜班能不能接上。", "西路先看筏口通不通，城中有积水再议会工。"];
+                let _ = write!(html, "<p class=\"nb-cost\">{}</p>", concern[i]);
+            }
+            if let Some(job) = watch.jobs.iter().find(|job| matches!(job.work, Work::NeighborAid(aid) if aid.county == i)) {
+                let _ = write!(html, "<p class=\"nb-due\">{} · {}</p>", job.name(), arrival(watch, job.due));
+            }
+            if neighbors::requestable(city, i) {
+                let label = if i == 0 { "主动联络陈留报汛" } else { "主动邀中牟会工" };
+                let _ = write!(html, "<button type=\"button\" class=\"nb-atlas\" data-act=\"nb-init\" data-i=\"{i}\">{label}</button>");
+            }
+        }
+        html.push_str("</section>");
+    }
+    html.push_str("<div class=\"dispatch-actions\"><button type=\"button\" data-act=\"nb-close\">返回差务</button></div>");
+    set_html("orders", &html);
+}
+
+fn render_order_book(city: &City, watch: &Watch, desk: &Desk, plan: bool, place: u8, draft: Option<Draft>) {
     show("order-book", plan);
     if !plan { return; }
-    let (place_name, context) = match place {
-        0 => ("堤上差务", format!("点河图上的堤段，查看堤势并拟批加筑。河埠尚存秸料 {} 垛。", city.bundles)),
-        1 => ("衙内差务", format!("库银 {} 两，可调夫役 {} 人。水报、赈请与调役都从这里发。", fmt_n(city.silver), fmt_n(city.labor))),
-        _ => ("市井差务", format!("仓粮 {} 石，今夜约需 {} 石。市上米价 {:.2} 两一石。", fmt_n(city.grain), fmt_n(city.daily_grain_need()), city.price)),
+    let (place_name, mut html) = match place {
+        0 => ("堤上差务", "<p class=\"dispatch-context\">点河图或堤况里的堤段，查看拟批。</p>".into()),
+        1 => ("衙内差务", String::new()),
+        _ => ("市井差务", format!("<p class=\"dispatch-context\">全城今夜约需 {} 石口粮。</p>", fmt_n(city.daily_grain_need()))),
     };
-    let was_drafting = el("order-draft-title").is_some();
+    let previous_title = el("order-draft-title").and_then(|title| title.text_content());
     set_text("order-room", place_name);
     set_text("ord-sub", if draft.is_some() { "待落签" } else { "" });
     if let Some(draft) = draft {
-        set_html("orders", &draft_html(city, watch, draft));
-        if !was_drafting { focus("order-draft-title"); }
+        let html = match draft {
+            Draft::Ordinary { order, bank } => draft_html(city, watch, desk, order, bank),
+            Draft::Field(task) => field_draft(city, watch, desk, task),
+        };
+        set_html("orders", &html);
+        if previous_title != el("order-draft-title").and_then(|title| title.text_content()) {
+            focus("order-draft-title");
+        }
         return;
     }
-    let mut html = format!("<p class=\"dispatch-context\">{}</p>", context);
+    if place == 1 {
+        html.push_str(&format!(
+            "<section class=\"duty-group\"><h3>高仓 · 备粮</h3><p class=\"crew-status\">实存 {:.0} 石</p><ul>{}{}</ul></section>",
+            desk.reserve, field_order_line(Task::StoreGrain, city, watch, desk),
+            field_order_line(Task::OpenReserve, city, watch, desk)
+        ));
+    }
     for group in duty_groups(place) {
         let mut rows = String::new();
         for id in group.orders {
@@ -937,8 +1241,7 @@ fn render_order_book(city: &City, watch: &Watch, plan: bool, place: u8, draft: O
     set_html("orders", &html);
 }
 
-fn draft_html(city: &City, watch: &Watch, draft: Draft) -> String {
-    let od = draft.order;
+fn draft_html(city: &City, watch: &Watch, desk: &Desk, od: &OrderDef, bank: Option<usize>) -> String {
     let spec = watch::spec(od.id);
     let mut cost = Vec::new();
     let silver = city.order_silver(od.id);
@@ -960,19 +1263,21 @@ fn draft_html(city: &City, watch: &Watch, draft: Draft) -> String {
         "buygrain" => format!("籴粮二千二百石 · 银 {:.0}", city.buy_cost()),
         "buyfascines" => format!("买回三垛秸料 · 料价随米价（今 {:.0} 两）", city.order_silver("buyfascines")),
         "dike" if city.fac("河工") < 28.0 || city.day < city.polity.work_slow => "河工离心，这次加高幅度会明显减少；新土仍会藏患。".to_string(),
-        "dike" if city.strategy == 3 => "堤愈高，增筑见效愈薄。缮完故堤可多压两成，新土藏患减半。".to_string(),
         "dike" => "堤愈高，增筑见效愈薄；同一段两日内再压，新土未实，反添渗患。".to_string(),
-        "canal" if city.strategy == 2 => "水位约退 0.62 丈；渠水淹田，米价随之上浮。".to_string(),
+        "canal" => format!("按眼下河工，预计退水 {:.1} 尺。渠水入洼，城外田地受水，米价随之上浮。", city.canal_drop(city.strategy) * 10.0),
         "sacrifice" => "民心 +8；河工分胙守夜，两日内隐患少长。".to_string(),
         _ => od.fx.to_string(),
     };
     let mut field = String::new();
-    let target = draft.bank.map_or("", |i| {
+    let target = bank.map_or("", |i| {
         let sec = &city.sections[i];
-        field = format!("<p class=\"dispatch-context\">堤顶 {:.2} 丈，迎水 {:.2} 丈，堤身浸透 {:.0}。</p>", sec.dike, city.pressure(i), sec.wet);
+        field = format!(
+            "<p class=\"dispatch-context\">{}。堤顶 {:.2} 丈，本段迎水 {:.2} 丈。堤身浸透 {:.0}／100。</p>",
+            clearance_label(city.bank_clearance(i)), sec.dike, city.pressure(i), sec.wet
+        );
         SEC_NAMES[i]
     });
-    let lack = order_lack(city, watch, od, draft.bank);
+    let lack = order_lack(city, watch, od, bank);
     let timing = if watch.busy(spec.lane) {
         crew_status(watch, spec.lane)
     } else if lack.is_some() {
@@ -981,16 +1286,107 @@ fn draft_html(city: &City, watch: &Watch, draft: Draft) -> String {
         format!("现在发令，预计{}", arrival(watch, watch.time + spec.hours))
     };
     let warning = lack.map_or(String::new(), |reason| format!("<p class=\"dispatch-warning\">{}</p>", reason));
+    let usual = city.order_silver_for_strategy(od.id, 0);
+    let policy = match (city.strategy, od.id) {
+        (1, "dike") => format!("徙民让水 · 同等人情下，增筑工价 {} → {} 两。", fmt_n(usual), fmt_n(silver)),
+        (2, "canal") => format!("开渠分洪 · 工价 {} → {} 两，预计退水 {:.1} → {:.1} 尺。",
+            fmt_n(usual), fmt_n(silver), city.canal_drop(0) * 10.0, city.canal_drop(2) * 10.0),
+        (3, "dike") => "缮完故堤 · 同等工况下，加高成效多两成，新土新增的隐患减半。".into(),
+        _ => String::new(),
+    };
+    let policy = if policy.is_empty() { policy } else { format!("<p class=\"strategy-effect\">{policy}</p>") };
+    let balance = draft_balance(city, silver, od.grain);
+    let alternative = match od.id {
+        "dike" | "inspect" => bank.map(Task::Brace),
+        "porridge" => Some(Task::ServePorridge),
+        "medicine" => Some(Task::SplitQueue),
+        _ => None,
+    };
+    let alternative = alternative.map_or(String::new(), |task| {
+        format!("<section class=\"dispatch-evidence\"><h4>{}</h4>{}<ul>{}</ul></section>",
+            match task { Task::Brace(_) => "先看堤脚", _ => "先问棚户" },
+            field_evidence(task, city, watch, desk), field_order_line(task, city, watch, desk))
+    });
     format!(
         "<section class=\"dispatch-draft\" aria-labelledby=\"order-draft-title\">\
          <h3 id=\"order-draft-title\" tabindex=\"-1\">{}{}</h3>{}\
          <dl><div><dt>交办</dt><dd>{} · {}小时</dd></div>\
          <div><dt>支用</dt><dd>{}</dd></div><div><dt>回报</dt><dd>{}</dd></div></dl>\
-         <p class=\"dispatch-effect\">{}</p><div class=\"dispatch-impact\">{}</div>{}\
+         <p class=\"dispatch-effect\">{}</p>{policy}{balance}<div class=\"dispatch-impact\">{}</div>{}\
          <div class=\"dispatch-actions\"><button data-act=\"order-cancel\">暂不发令</button>\
-         <button class=\"seal-order\" data-act=\"order-stamp\"{}>落签发令</button></div></section>",
+         <button class=\"seal-order\" data-act=\"order-stamp\"{}>落签发令</button></div>{}</section>",
         target, od.name, field, spec.lane.word(), spec.hours, cost, timing,
-        fx, fac_html(od.fac), warning, if lack.is_none() { "" } else { " disabled" }
+        fx, fac_html(od.fac), warning, if lack.is_none() { "" } else { " disabled" }, alternative,
+    )
+}
+
+fn draft_balance(city: &City, silver: f64, grain: f64) -> String {
+    let mut remaining = Vec::new();
+    if silver > 0.0 && silver <= city.silver {
+        remaining.push(format!("库银余 {} 两", fmt_n(city.silver - silver)));
+    }
+    if grain > 0.0 && grain <= city.grain {
+        remaining.push(format!("主仓余 {} 石（{}）", fmt_n(city.grain - grain), grain_cover(city.grain - grain, city)));
+    }
+    if remaining.is_empty() { String::new() }
+    else { format!("<p class=\"draft-balance\">发令后{}。</p>", remaining.join("，")) }
+}
+
+fn field_order_line(task: Task, city: &City, watch: &Watch, desk: &Desk) -> String {
+    let label = watch.field_lack(task, city, desk)
+        .map_or_else(|| format!("{} · {}小时", watch::field_lane(task).unwrap().word(), task.hours()), str::to_owned);
+    format!(
+        "<li><button type=\"button\" class=\"order-line\" data-act=\"field-plan\" data-id=\"{}\" data-i=\"{}\">\
+         <span class=\"order-name\">{}</span><small>{label}</small></button></li>",
+        task.action_id(), task.bank().unwrap_or(0), task.name()
+    )
+}
+
+fn field_evidence(task: Task, city: &City, watch: &Watch, desk: &Desk) -> String {
+    let Some(check) = task.prerequisite() else { return String::new(); };
+    if let Some((time, report)) = desk.observation(check).filter(|_| desk.unavailable(check, city).is_some()) {
+        return format!("<p><b>今日 {:02}:00</b> · {}</p>", time % 24, report);
+    }
+    let busy = watch.busy(Lane::Magistrate);
+    format!(
+        "<p>{}</p><button type=\"button\" class=\"field-check\" data-act=\"field-check\" data-id=\"{}\" data-i=\"{}\"{}>{} · 1小时</button>",
+        if busy { "等你办完手上的事再查。各班照常办差。" } else { "需今日现场核验，会占用你一小时。" },
+        check.action_id(), check.bank().unwrap_or(0), if busy { " disabled" } else { "" }, check.name()
+    )
+}
+
+fn field_draft(city: &City, watch: &Watch, desk: &Desk, task: Task) -> String {
+    let lane = watch::field_lane(task).expect("现场差事须有经办班房");
+    let delta = task.cost();
+    let mut costs = vec!["一道差令".to_string()];
+    for (amount, unit) in [(-delta.silver, "两银"), (-delta.grain, "石粮"), (-delta.labor, "名夫役")] {
+        if amount > 0.0 { costs.push(format!("{amount:.0} {unit}")); }
+    }
+    let effect = match task {
+        Task::Brace(_) => "压实险脚，缓解渗漏和浸软。堤顶维持原高。已成口门时应堵口。",
+        Task::StoreGrain => "三百石转入高仓，主仓受淹时单独留存。今夜口粮须先留足。",
+        Task::OpenReserve => "将高仓现存的粮全部拨回主仓，供日常取用。",
+        Task::ServePorridge => "给漏领的棚户加一锅急粥。民心 +2，流民 +3。",
+        Task::SplitQueue => "将拥挤的棚户分到两处排队，腾开病棚门口。疫气 −3。",
+        _ => unreachable!("核验不走拟批"),
+    };
+    let lack = watch.field_lack(task, city, desk);
+    let timing = if watch.busy(lane) { crew_status(watch, lane) }
+        else if lack.is_some() { "尚未派出".into() } else { arrival(watch, watch.time + task.hours()) };
+    let warning = lack.map_or(String::new(), |reason| format!("<p class=\"dispatch-warning\">{reason}</p>"));
+    let balance = draft_balance(city, -delta.silver, -delta.grain);
+    let evidence = field_evidence(task, city, watch, desk);
+    let evidence = if evidence.is_empty() { String::new() }
+        else { format!("<section class=\"dispatch-evidence\"><h4>核验口报</h4>{evidence}</section>") };
+    format!(
+        "<section class=\"dispatch-draft\" aria-labelledby=\"order-draft-title\">\
+         <h3 id=\"order-draft-title\" tabindex=\"-1\">{}</h3>\
+         <dl><div><dt>交办</dt><dd>{} · {}小时</dd></div><div><dt>支用</dt><dd>{}</dd></div>\
+         <div><dt>回报</dt><dd>{timing}</dd></div></dl><p class=\"dispatch-effect\">{effect}</p>{balance}\
+         {evidence}{warning}<div class=\"dispatch-actions\"><button data-act=\"order-cancel\">暂不发令</button>\
+         <button class=\"seal-order\" data-act=\"order-stamp\"{}>落签发令</button></div></section>",
+        task.field_subject(), lane.word(), task.hours(), costs.join(" · "),
+        if lack.is_none() { "" } else { " disabled" }
     )
 }
 
@@ -1094,7 +1490,7 @@ fn rain_cls(v: f64) -> &'static str {
     }
 }
 
-/// 汛情栏的主轴：下一场汛峰还有几日、到时会涨到哪，以最薄一段算守不守得住。
+/// 以眼下各段堤况估算峰顶到达时的余量。
 fn crest_card_html(city: &City) -> String {
     let Some(c) = city.crest_outlook() else {
         return "<div class=\"crest calm\"><div class=\"cc-top\"><span class=\"cc-tag\">汛情</span><b>汛期已过</b></div>\
@@ -1102,19 +1498,9 @@ fn crest_card_html(city: &City) -> String {
             .to_string();
     };
     let k = city.critical_bank();
-    let sec = &city.sections[k];
-    // 只拿玩家看得见的堤高算：暗藏的管涌、裂缝要巡堤才查得出，不能先漏给他。
-    let room = sec.dike - c.reach;
-    let pct = (c.reach / sec.dike * 100.0).clamp(0.0, 100.0);
-    let (cls, verdict) = if room <= 0.0 {
-        ("hot", format!("以{}计，水头到时会漫过堤顶 <b>{:.1} 尺</b>", SEC_NAMES[k], -room * 10.0))
-    } else if room < 0.5 {
-        ("hot", format!("以{}计，只剩 <b>{:.1} 尺</b> 余量", SEC_NAMES[k], room * 10.0))
-    } else if room < 1.1 {
-        ("warm", format!("以{}计，余 <b>{:.0} 尺</b>，撑得勉强", SEC_NAMES[k], room * 10.0))
-    } else {
-        ("", format!("以{}计，余 <b>{:.0} 尺</b>，可守", SEC_NAMES[k], room * 10.0))
-    };
+    let room = city.bank_clearance(k) - (c.reach - city.water);
+    let cls = if room < 0.5 { "hot" } else if room < 1.1 { "warm" } else { "" };
+    let verdict = format!("{}峰顶预估 <b>{}</b>", SEC_NAMES[k], clearance_label(room));
     let when = match c.days {
         0 => "今日".to_string(),
         1 => "明日".to_string(),
@@ -1134,7 +1520,6 @@ fn crest_card_html(city: &City) -> String {
         "<div class=\"crest {cls}\">\
          <div class=\"cc-top\"><span class=\"cc-tag\">下一场汛峰</span><b>{name}</b>{sure}<em>{when}{peak}</em></div>\
          <div class=\"cc-mid\"><span>峰前再涨 <b>{rise:.1} 尺</b></span><span>峰顶水位 <b>{reach:.2} 丈</b></span></div>\
-         <div class=\"cc-bar\"><i style=\"width:{pct:.0}%\"></i></div>\
          <div class=\"cc-out\">{verdict}</div>\
          <div class=\"cc-act\">{advice}</div>\
          </div>",
@@ -1145,7 +1530,6 @@ fn crest_card_html(city: &City) -> String {
         peak = peak,
         rise = c.rise * 10.0,
         reach = c.reach,
-        pct = pct,
         verdict = verdict,
         advice = crest_advice(city, k, room, &c),
     )
@@ -1162,14 +1546,13 @@ fn crest_advice(city: &City, k: usize, room: f64, c: &CrestOutlook) -> String {
             return format!("{name}已筑到顶。只能浚河、开渠把水头让开，或备料等着挂缆。");
         }
         let need = ((0.6 - room).max(0.0) * 10.0 / 4.0).ceil().max(1.0) * 4.0;
-        let head = if room <= 0.0 { "照眼下的涨势，峰顶会压过堤顶。" } else { "" };
-        return format!("{head}峰前只剩 {:.0} 尺余量。一次加筑添四尺，这几日先把{name}补高约{need:.0}尺。", room.max(0.0) * 10.0);
+        return format!("先把{name}补高约 {need:.0} 尺。加筑实际能添多少，还要看河工和新土。");
     }
     if city.bundles < 2 {
         return "余量还够，可口门一开就没料。先赴邻埠买回三垛秸料。".to_string();
     }
-    if c.days <= 2 && city.sections[city.weakest()].wet > 62.0 {
-        return format!("{name}堤身已浸透，趁这一两日巡一遍，别让隐患在峰前冒头。");
+    if c.days <= 2 && city.sections[k].wet > 62.0 {
+        return format!("{name}浸透偏深，趁这一两日先巡一遍。");
     }
     if room < 1.6 {
         return format!("余量不算宽。峰前别再抽{name}的人去别处，先把料备足。");
@@ -1177,7 +1560,7 @@ fn crest_advice(city: &City, k: usize, room: f64, c: &CrestOutlook) -> String {
     if c.days > 4 {
         return "还有几日工夫。加筑之外，浚河把水位压下去，比死守更省人。".to_string();
     }
-    "余量够过这一场。把人力匀去巡堤、备料，别拖到最后一日赶工。".to_string()
+    "预估尚有余量，可先匀人巡堤、备料。".to_string()
 }
 
 fn forecast_html(city: &City) -> String {
@@ -1206,14 +1589,6 @@ fn season(day: u32) -> &'static str {
         31..=56 => "伏汛",
         57..=75 => "秋汛渐近",
         _ => "秋汛",
-    }
-}
-
-fn cn_wan(v: f64) -> String {
-    if v >= 10000.0 {
-        format!("{:.2}万", v / 10000.0)
-    } else {
-        format!("{:.0}", v)
     }
 }
 
@@ -1265,28 +1640,65 @@ fn render_story_map(id: &str) {
         return;
     }
     let map = match id {
-        "opening" => Some(("opening", "xiangfu", "展开师爷案上的祥符图", "馆藏原图 · 南在上，北在下")),
-        "xiangfu_names" => Some(("names", "county", "看三十一堡与张家湾", "同一处地名 · 对照清代奏档")),
-        "xiangfu_supply" => Some(("supply", "county", "看朱仙镇与祥符城", "县志所记南向驿道 · 对照角色来路")),
-        "peak1" => Some(("westwall", "county", "看水从哪边冲来", "洪势逼近城墙西北角")),
+        "opening" | "strategy_briefing" => Some(("opening", "展开师爷案上的祥符图", "馆藏原图 · 南在上，北在下")),
+        "xiangfu_names" => Some(("names", "看三十一堡与张家湾", "同一处地名 · 对照清代奏档")),
+        "xiangfu_supply" => Some(("supply", "从朱仙镇到祥符", "驿道用于辨方位 · 到岸另验")),
+        "peak1" => Some(("westwall", "看水从哪边冲来", "洪势逼近城墙西北角")),
         "riot" | "relief_queue" | "relief_visit" | "relief_wait" | "bandits" | "return_check" | "return_ferry" =>
-            Some(("westlow", "county", "看西洼和城墙的位置", "游戏里的低地与返村路线")),
+            Some(("westlow", "看西洼和城墙的位置", "游戏里的低地与返村路线")),
         "village_bank" | "review" | "restart_land" =>
-            Some(("westlow", "county", "认一认城西低地", "府城方位 · 西洼为剧情地点")),
-        "river" => Some(("names", "county", "看决口与省城的方位", "三十一堡、开封府城与黄河故道")),
+            Some(("westlow", "认一认城西低地", "府城方位 · 西洼为剧情地点")),
+        "river" => Some(("names", "看决口与省城的方位", "三十一堡、开封府城与黄河故道")),
         _ => None,
     };
     show("m-atlas", map.is_some());
-    if let Some((topic, image, label, caption)) = map {
+    if let Some((topic, label, caption)) = map {
+        let preview = crate::folio::map_thumbnail(topic);
         set_html("m-atlas", &format!(
             "<button type=\"button\" class=\"atlas-excerpt\" data-atlas-open=\"{topic}\" aria-haspopup=\"dialog\">\
-             <img src=\"./assets/atlas/{image}.webp\" alt=\"\" ><span><strong>{label}</strong>\
+             {preview}<span><strong>{label}</strong>\
              <small>{caption}</small></span></button>",
         ));
     }
 }
 
+fn strategy_option(city: &City, index: usize, op: &events::Opt) -> String {
+    let (now, afterward) = match index {
+        0 => {
+            let moving = ((city.pop * 0.06).round() - city.sheltered).max(0.0);
+            let action = if moving > 0.0 { format!("约再安置 {} 人，撤离会使民心暂降", fmt_n(moving)) }
+                else { "据现有安置册守高地，民心暂降".into() };
+            (action, format!("决口伤亡额外减一成半。按当前关系，增筑一段由 {} 两变为 {} 两。",
+                fmt_n(city.order_silver_for_strategy("dike", 0)), fmt_n(city.order_silver_for_strategy("dike", 1))))
+        }
+        1 => (format!("河水位约降 {:.1} 尺，洼地受水，市价上浮", op.d.water.abs().min((city.water - 0.6).max(0.0)) * 10.0),
+            format!("照眼下关系估，日后开渠 {} 两，常例 {} 两。旧渠备妥后可多分走一股水。",
+                fmt_n(city.order_silver_for_strategy("canal", 2)), fmt_n(city.order_silver_for_strategy("canal", 0)))),
+        _ => {
+            let height = op.d.dike.min((DIKE_CAP - city.sections[2].dike).max(0.0));
+            let action = if height > 0.0 { format!("东堤增高 {:.1} 尺，新土仍要巡验", height * 10.0) }
+                else { "东堤已达工高上限，只改用之后的岁修做法".into() };
+            (action, "日后同等工况下，加筑成效多两成，赶筑新增的隐患减半。".into())
+        }
+    };
+    format!("<span class=\"strategy-instant\">支银 {} 两 · {now}</span><span class=\"strategy-later\"><strong>{}</strong> {afterward}</span>", fmt_n(-op.d.silver), op.detail)
+}
+
 pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, step: usize, known: &[&'static str]) {
+    let severity = crate::folio::event_severity(ev.id);
+    let rhythm = match ev.id {
+        "censor" | "estimate" | "estimate_copy" | "estimate_debt" | "tickets"
+        | "audit_clear" | "audit_debt" | "audit_paid" => "audit",
+        "opening" | "strategy_briefing" | "last" | "court_session" | "xiangfu_reports" => "chapter",
+        _ if severity == crate::folio::Severity::Urgent => "response",
+        _ => "note",
+    };
+    if let Some(modal) = el("modal") {
+        let _ = modal.set_attribute("data-gloss-scene", ev.id);
+        let _ = modal.set_attribute("data-rhythm", rhythm);
+    }
+    let strategy_sheet = ev.id == events::STRATEGY_BRIEFING.id;
+    show("strategy-close", strategy_sheet);
     // 每一场戏都挂在同一根轴上：离下一场汛峰还有几日。
     let mut kicker = ev.kicker.to_string();
     if let Some(c) = city.crest_outlook() {
@@ -1302,9 +1714,22 @@ pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, step: usize, known:
     set_text("m-kicker", &kicker);
     set_text("m-title", ev.title);
     if step == 0 {
+        set_html("m-seal", &severity.stamp());
         let plate = crate::folio::event(ev.id);
-        let bank = (ev.id == "crack").then_some(1);
-        set_html("m-folio", &format!("{}{}", crate::folio::picture(plate), crate::folio::situation_on_bank(plate, city, bank)));
+        let bank = match ev.id {
+            "opening" | "strategy_briefing" => Some(2),
+            "peak1" => Some(0),
+            "crack" => Some(1),
+            _ => None,
+        };
+        let picture = crate::folio::picture(plate);
+        let readings = crate::folio::situation_on_bank(plate, city, bank);
+        let folio = if matches!(rhythm, "note" | "audit") {
+            format!("{picture}<details class=\"event-scene-notes\"><summary>本局读数</summary>{readings}</details>")
+        } else {
+            format!("{picture}{readings}")
+        };
+        set_html("m-folio", &folio);
     }
     let archive = ev.source.contains("洪涝档案史料") || ev.source.starts_with("对照1841—")
         || events::chapter_pending(ev.id).is_some();
@@ -1317,11 +1742,14 @@ pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, step: usize, known:
     show("m-evidence", archive);
     // 有人开口，就一拍一拍走：生面孔先亮身份，再说话；没有人，就只留一段旁白。
     let live = events::dialogue(ev.id);
-    let beats = events::beats(ev.id, known);
+    let opening = ev.id == "opening";
+    let beats = if opening { Vec::new() } else { events::beats(ev.id, known) };
     let total = beats.len();
     let end = step + 1 >= total;
-    let stage = events::stage(ev.id);
-    set_text("m-stage", stage);
+    let stage = if strategy_sheet {
+        format!("库银 {} 两 · 东堤{} · 已安置 {} 人", fmt_n(city.silver), clearance_label(city.bank_clearance(2)), fmt_n(city.sheltered))
+    } else if opening { "城里要撑过百日连雨。先定眼下把人手和钱粮用在哪里。".into() } else { events::stage(ev.id).into() };
+    set_text("m-stage", &stage);
     show("m-stage", !stage.is_empty());
     render_story_map(ev.id);
     let mut dlg = String::new();
@@ -1352,19 +1780,21 @@ pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, step: usize, known:
         }
     }
     if !end {
+        let skip = if rhythm == "response" { "直接看处置" } else { "跳至决断" };
         dlg.push_str(&format!(
             "<div class=\"dlg-next\"><span class=\"beatno\">第 {} 拍 / 共 {} 拍</span>\
              <button class=\"next\" data-act=\"dlgnext\">继续 ▸</button>\
-             <button class=\"skip\" data-act=\"dlgskip\">跳至决断</button></div>",
+             <button class=\"skip\" data-act=\"dlgskip\">{skip}</button></div>",
             step + 1,
             total
         ));
     }
     set_html("m-dlg", &dlg);
-    set_text("m-body", if live.is_empty() { ev.body } else { "" });
-    show("m-body", live.is_empty());
-    show("m-quote", !archive && ev.id != "opening" && !ev.id.starts_with("xiangfu_"));
-    let context = events::decision_context(ev.id);
+    set_text("m-body", if opening || live.is_empty() { ev.body } else { "" });
+    show("m-body", opening || live.is_empty());
+    show("m-quote", !archive && !strategy_sheet && ev.id != "opening" && !ev.id.starts_with("xiangfu_"));
+    let context = if strategy_sheet { "可以先照常办差，等有把握再签。签下后仍可按实情调船、修堤和赈济。" }
+        else if opening { "这一批定下首要做法，日后仍可调船、修堤和赈济。" } else { events::decision_context(ev.id) };
     set_text("m-brief", context);
     show("m-brief", end && !context.is_empty());
     let mut o = String::new();
@@ -1378,13 +1808,13 @@ pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, step: usize, known:
                             "{reason} · {}，{}", job.name(), arrival(watch, job.due)))
                 } else if let Some((lane, hours, _)) = assignment {
                     format!("{} · {}领差，约 {hours} 小时回报", op.detail, lane.word())
-                } else { op.detail.to_string() };
+                } else if strategy_sheet { strategy_option(city, i, op) } else { op.detail.to_string() };
             o.push_str(&format!(
                 "<button class=\"opt\" data-act=\"opt\" data-i=\"{}\"{}><div class=\"ol\">{}</div>\
                  <div class=\"od\">{}<span class=\"ofac\">{}</span></div></button>",
                 i,
                 if lack.is_none() { "" } else { " disabled" },
-                op.label,
+                if opening { op.label.split_once('：').map_or(op.label, |(_, text)| text) } else { op.label },
                 detail,
                 fac_html(op.fac)
             ));
@@ -1404,22 +1834,31 @@ pub fn hide_event() {
     show("modal", false);
 }
 
-/// 左侧「到任头七日」任务条：把前七天只修堤的空档补上。
+/// 自选练习从界面帮助打开。
 pub const LEAD_LEN: usize = 7;
 
-pub fn lead(done: &[bool; LEAD_LEN], watch: &Watch, day: u32) {
-    let all = done.iter().all(|d| *d);
-    show("lead-panel", !(all && day > 12));
-    let n = done.iter().filter(|d| **d).count();
-    set_text("lead-progress", &format!("{n}/{LEAD_LEN}"));
-    const ITEMS: [(&str, &str, &str, &str, &str, u32); LEAD_LEN] = [
-        ("给险段加筑", "堤上", "先比水位与堤顶，再决定要不要落印。等河工回报，看看涨了多少。", "查看险段与工料", "漫顶", 1),
-        ("清点仓粮", "衙内", "亲点一回要一小时。点完就能看存粮还能供几日。", "去仓房", "仓粮", 1),
-        ("问清谁领不到粮", "市井", "走访粥棚，听守棚的人说哪里挤、哪几户还没领到。", "去粥棚", "粥厂", 2),
-        ("听一家开价", "衙内 · 五方议事", "先看对方能给什么，再看官府要付什么。立约前可以换一家谈。", "开议事簿", "输赈", 2),
-        ("买一封塘报", "衙内 · 差房", "对照银钱和送达时辰。收到回报，才能用较准的水情排班。", "查看购报拟批", "塘报", 3),
-        ("留三百石应急粮", "衙内", "先清点今日仓粮，再转运至高仓。到仓后可另行取回。", "去高仓转运", "高仓", 4),
-        ("签第一张约", "衙内 · 五方议事", "先看对方给多少、县里到期要办完什么。把能兑现的约写进约簿。", "去谈一张约", "知县", 5),
+pub fn lead(done: &[bool; LEAD_LEN], watch: &Watch, city: &City, desk: &Desk) {
+    let day = city.day;
+    let need = city.daily_grain_need();
+    let transfer = -Task::StoreGrain.cost().grain;
+    set_text("practice-grain-balance", &format!("主仓 {} 石 · {}", fmt_n(city.grain), grain_cover(city.grain, city)));
+    set_text("practice-grain-example", &format!(
+        "今夜约用 {} 石。口粮天数按当前人口估算。把 {} 石从主仓转入高仓，能另留 {:.1} 日应急口粮。高仓现存 {} 石。",
+        fmt_n(need), fmt_n(transfer), transfer / need.max(1.0), fmt_n(desk.reserve)
+    ));
+    set_text("practice-silver-balance", &format!("库银 {} 两", fmt_n(city.silver)));
+    set_text("practice-silver-example", &format!(
+        "照眼下粮价，去外埠买一船粮需 {} 两，船回后可入库 2,200 石。给一段堤加高需 {} 两，还要调河工。",
+        fmt_n(city.buy_cost()), fmt_n(city.order_silver("dike"))
+    ));
+    const ITEMS: [(&str, &str, &str, u32); LEAD_LEN] = [
+        ("给险段加筑", "堤上", "先比水位与堤顶，再决定要不要落印。等河工回报，看看涨了多少。", 1),
+        ("清点仓粮", "衙内", "亲点一回要一小时。点完就能看存粮还能供几日。", 1),
+        ("问清谁领不到粮", "市井", "走访粥棚，听守棚的人说哪里挤、哪几户还没领到。", 2),
+        ("听一家开价", "衙内 · 五方议事", "先看对方能给什么，再看官府要付什么。立约前可以换一家谈。", 2),
+        ("买一封塘报", "衙内 · 差房", "对照银钱和送达时辰。收到回报，才能用较准的水情排班。", 3),
+        ("留三百石应急粮", "衙内", "亲自清点仓粮，留足今夜用粮，再发差令让差房运三百石入高仓。", 4),
+        ("签第一张约", "衙内 · 五方议事", "先看对方给多少、县里到期要办完什么。把能兑现的约写进约簿。", 5),
     ];
     let pending = [
         watch.active(Lane::Dike).filter(|job| matches!(job.work, Work::Order(order) if order.def.id == "dike")),
@@ -1427,46 +1866,28 @@ pub fn lead(done: &[bool; LEAD_LEN], watch: &Watch, day: u32) {
         watch.active(Lane::Magistrate).filter(|job| matches!(job.work, Work::Personal(Task::VisitShelter))),
         None,
         watch.active(Lane::Office).filter(|job| matches!(job.work, Work::Order(order) if order.def.id == "report")),
-        watch.active(Lane::Magistrate).filter(|job| matches!(job.work, Work::Personal(Task::StoreGrain))),
+        watch.active(Lane::Office).filter(|job| matches!(job.work, Work::FieldOrder(Task::StoreGrain)))
+            .or_else(|| watch.active(Lane::Magistrate).filter(|job| matches!(job.work, Work::Personal(Task::StoreGrain)))),
         None,
     ];
-    let first_open = (0..LEAD_LEN).find(|&i| !done[i] && pending[i].is_none() && day >= ITEMS[i].5);
-    let mut current = String::new();
-    if let Some(i) = first_open {
-        let (name, place, instruction, action, term, _) = ITEMS[i];
-        current.push_str(&format!(
-            "<small>{place}</small><h3>{name}</h3><p>{instruction}</p>\
-             <div class=\"lead-actions\"><button type=\"button\" data-act=\"lead-go\" data-id=\"guide\" data-i=\"{i}\">{action}</button>\
-             <button type=\"button\" class=\"gloss-chip\" data-gloss-launch data-gloss-name=\"{term}\">查「{term}」</button></div>"
-        ));
-    } else if all {
-        current.push_str("<h3>七件事都过手了</h3><p>此后可在回执里查书证、费用和差事结果。</p>");
-    } else {
-        current.push_str("<h3>接下来可照常视事</h3><p>可以接报、巡堤，或候至有事。下方可展开七件事，提前办理。</p>");
-    }
-    for (i, job) in pending.iter().enumerate() {
-        if let Some(job) = job.filter(|_| !done[i]) {
-            current.push_str(&format!("<p class=\"lead-pending\">{} · 预计第 {} 日 {:02}:00 回报</p>",
-                ITEMS[i].0, job.due / 24 + 1, job.due % 24));
-        }
-    }
-    set_html("lead-current", &current);
+    let guide_action = |i| if i == 5 { ("field-guide", "store") } else { ("lead-go", "guide") };
     let mut list = String::new();
-    for (i, (name, place, _, _, _, from)) in ITEMS.iter().enumerate() {
-        let class = if done[i] { "done" } else if Some(i) == first_open { "now" } else { "" };
+    for (i, (name, place, instruction, from)) in ITEMS.iter().enumerate() {
+        let class = if done[i] { "done" } else { "" };
         let tag = if done[i] { "已办".to_string() } else if pending[i].is_some() {
             "等回报".to_string()
         } else if day < *from { format!("建议第{from}日") } else { "可办".to_string() };
         let disabled = if done[i] || pending[i].is_some() { " disabled" } else { "" };
+        let (route, target) = guide_action(i);
         list.push_str(&format!(
-            "<li class=\"lead-item {class}\"><button type=\"button\" data-act=\"lead-go\" data-id=\"guide\" data-i=\"{i}\"{disabled}>\
-             <i aria-hidden=\"true\"></i><b>{name}</b><em>{tag}</em><small>{place}</small></button></li>"
+            "<li class=\"lead-item {class}\"><button type=\"button\" data-act=\"{route}\" data-id=\"{target}\" data-i=\"{i}\"{disabled}>\
+             <i aria-hidden=\"true\"></i><b>{name}</b><em>{tag}</em><small>{place}</small><span>{instruction}</span></button></li>"
         ));
     }
     set_html("lead-list", &list);
 }
 
-/// 摊开「知县亲办」折页并滚到眼前，任务条点进去就能动手。
+/// 摊开现场核验折页，供七日指引定位。
 pub fn open_personal(target: &str) {
     if let Some(fold) = el("personal-fold") {
         let _ = fold.set_attribute("open", "");
@@ -1477,73 +1898,6 @@ pub fn open_personal(target: &str) {
     }
 }
 
-/// 新手十步。只第一遭入城时出现。
-pub const TUT_STEPS: usize = 10;
-
-pub fn tutorial(step: usize) {
-    if step == 0 {
-        set_html("tut-inner", r#"
-            <h4>先接东堤来报</h4>
-            <p>你是祥符知县。堤上有人等差令，仓里和粥棚也在等你过问。</p>
-            <ol class="tut-first">
-              <li><b>先听来报</b><span>老杜会说哪处遇险、哪几家还在滩上。先定怎么救急。</span></li>
-              <li><b>再去办差</b><span>批完来报，左栏「到任头七日」会带你验堤、点仓。</span></li>
-              <li><b>等人回报</b><span>派完差，可接着办旁的事，或点「候至有事」。</span></li>
-            </ol>
-            <div class="tutrow"><button class="skip" data-act="tutnext">翻阅须知</button><button class="skip" data-tour-open aria-haspopup="dialog">看界面位置</button><button data-act="tutdone">去接东堤来报</button></div>"#);
-        show("tut", true);
-        return;
-    }
-    const STEPS: &[(&str, &str, &str)] = &[
-        ("二 · 四段堤与隐患", "想加高哪一段，就在河图上点那段堤。拟批时先看堤顶与迎水的高度，再决定是否发河工。", "加筑会占用河工，新土完工后也要巡查。夜里有闷响、堤脚冒浑水，就派巡堤或亲自去勘：隐患不查，迟早成决口。"),
-        ("三 · 五方议事与立约", "点上方『五方议事』，找乡绅借粮、请邻村出人，或跟船户商量脚钱。对方先垫粮银，县里须在期限前办成指定的差事。", "城中的『约』会记下到期日；收到回报才算兑现，失约则记一笔旧怨。人情只有几份，讨一次少一次。"),
-        ("四 · 五方的算盘", "每一方都有所求：士绅要米价，农户要丁壮，商贾要船脚，流民要粥棚，河工要料钱。点开任一方，先看他所求、所恃。", "同一件事得罪两方，他们会联手给你一个期限。到期不答复，就罢市、抗役或抢粮；也可以私下安抚一方，让同盟先散，被抛下的一方会记恨。"),
-        ("五 · 秤与实惠", "向一方示好，不只是消气：河工肯卖力，加筑多出一截、少藏暗患；商贾肯让路，浚河、开渠、籴粮都便宜；士绅肯出面，工价也压得下来。点开任一方看『此时』，就知道他此刻能给你什么。", "但一方太盛、一方太弱，城栏会亮『势倾』：人心被两边拉扯着日损，强的一方还要来分你的税、抬你的价、涨你的工钱。五方都过得去，比一方独大划算。"),
-        ("六 · 米价与疫气", "米价高，民心一日日往下磨；开仓平粜能压价，却得罪商贾，籴粮则把价再抬高。疫气从洪水、饥荒和棚户拥挤里来。", "施药、掩骼、煮粥、分棚错队都能压疫。疫重了，商税也收不上，城会一点点空下去。购塘报还能提前知道上游水头，堵口与巡堤才排得开。"),
-        ("七 · 朝誉与朝廷", "朝誉是你的官声。报灾请赈、输粟助漕能换粮银与朝誉；御史二十日一考成，奏报不实会被追问。", "请赈要朝誉四十五以上。朝誉低于十五，堤未决、城未破，弹章也会先到——那是罢官。"),
-        ("八 · 数字与红线", "栏里的数字不是分数，是接下来会发生什么。民心低于三十四，人会连夜离城；疫气过四十八，开始病死。", "朝誉四十五才够报灾请赈，四十五至六十四赈项折减，六十五以上部议从优；低于十五，弹章会先到。水位只看一件事：距堤顶还剩几尺。"),
-        ("九 · 决口与堵口", "真决了口，先定河势：挽归故道、改行新河，或弃外郭保内城。定了河势才谈堵口。", "堵口三步：挂缆、巡堤验漏、填漏压实。每步耗秸料与夫役；秸料按垛买，料价随米价一起涨。"),
-        ("十 · 未了之事与结局", "今天图省事欠下的，明日会来讨：开的仓、借的银、赶的工，都记在『未了之事』里。", "点正文里的词看解释，点『星图』沿线索查出处。新见词汇会在图上点亮。百日之内，决口两次、民变、城空或罢官，都会提前收场。"),
-    ];
-    let (title, a, b) = STEPS[step.min(TUT_STEPS - 1) - 1];
-    const TOPICS: &[&[(&str, &str)]] = &[
-        &[("crest", "汛峰余量"), ("places", "四段堤入口")],
-        &[("council", "五方议事"), ("watch", "看回报")],
-        &[("council", "五方议事"), ("neighbors", "邻县来信")],
-        &[("council", "五方议事"), ("morale", "民心")],
-        &[("market", "米价"), ("plague", "疫气"), ("personal", "知县亲办")],
-        &[("court", "朝誉"), ("office", "签押房")],
-        &[("morale", "民心"), ("plague", "疫气"), ("crest", "汛峰余量")],
-        &[("breach", "堵口工序"), ("watch", "衙门时牌")],
-        &[("receipts", "回执"), ("glossary", "星图")],
-    ];
-    let links = TOPICS[step.min(TUT_STEPS - 1) - 1].iter().map(|(key, name)| {
-        format!("<button type=\"button\" data-tour-open=\"{key}\" aria-haspopup=\"dialog\">{name}在哪</button>")
-    }).collect::<String>();
-    let dots = (0..TUT_STEPS)
-        .map(|i| format!("<i class=\"{}\" ></i>", if i == step.min(TUT_STEPS - 1) { "on" } else { "" }))
-        .collect::<String>();
-    let btn = if step + 1 >= TUT_STEPS {
-        "<button data-act=\"tutdone\">知道了，升堂</button>"
-    } else {
-        "<button data-act=\"tutnext\">下一步</button>"
-    };
-    set_html(
-        "tut-inner",
-        &format!(
-            "<div class=\"epi\">新到任 · 须知</div><h4>{}</h4>\
-             <p>{}</p><p class=\"t2\">{}</p><div class=\"tut-locations\">{}</div>\
-             <div class=\"dots\">{}</div>\
-             <div class=\"tutrow\"><button class=\"skip\" data-act=\"tutdone\">跳过</button>{}</div>",
-            title, a, b, links, dots, btn
-        ),
-    );
-    show("tut", true);
-}
-
-pub fn hide_tutorial() {
-    show("tut", false);
-}
 
 pub fn intro(resume: Option<(u32, u32)>, confirm_new: bool, note: &str) {
     if let Some(veil) = el("veil") {
@@ -1561,7 +1915,9 @@ pub fn intro(resume: Option<(u32, u32)>, confirm_new: bool, note: &str) {
         "<div class=\"epi\">道光二十一年 · 河南祥符</div>\
          <h1>百日雨</h1>\
          <p class=\"lead\">你是祥符知县顾衡。五更未过，黄河涨了。门房还没点灯，报信的人已经敲了三下门。</p>\
-         <div class=\"home-actions\">{resume}{start}<button class=\"trial\" data-act=\"gate-demo\">试演：南门抢险</button><button class=\"trial\" data-act=\"demo\">试演：料船与合龙</button></div>\
+         <div class=\"home-actions\">{resume}{start}</div>\
+         <nav class=\"home-reading\" aria-label=\"游玩前可阅读\"><button type=\"button\" data-gloss-launch aria-haspopup=\"dialog\">河防星图</button><button type=\"button\" data-archive=\"H02\" aria-haspopup=\"dialog\">道光水患档案</button></nav>\
+         <details class=\"home-trials\"><summary>试演</summary><div class=\"trial-list\"><button class=\"trial\" data-act=\"gate-demo\">南门抢险</button><button class=\"trial\" data-act=\"demo\">料船与合龙</button><button class=\"trial\" data-act=\"neighbor-demo\">三县来函</button></div></details>\
          <p class=\"home-save-note\" id=\"home-save-note\" role=\"status\"></p>",
     ));
     set_text("home-save-note", note);
@@ -1602,7 +1958,9 @@ pub fn ending(city: &City, e: &Ending, accords: &Accords, story: &crate::story::
              <p class=\"tale\">{}</p>\
              {}{}{}\
              <p class=\"tale end-note\">城中人口约为初时之 {} 成，累计迁出 {} 人。民心 {:.0}，朝誉 {:.0}。</p>\
-             <div class=\"folio-ending-actions\"><button type=\"button\" data-act=\"county-book\" aria-haspopup=\"dialog\">翻阅本局回执</button><button type=\"button\" data-act=\"restart\">再守一夏</button></div>",
+             <div class=\"folio-ending-actions\"><button type=\"button\" data-act=\"county-book\" aria-haspopup=\"dialog\">翻阅本局回执</button>\
+             <button type=\"button\" data-tour-open=\"ending\" aria-haspopup=\"dialog\">怎么看结报</button>\
+             <button type=\"button\" data-act=\"restart\">再守一夏</button></div>",
             DAYS.min(city.day),
             if e.win { "雨止" } else { "县务结报" },
             e.title,

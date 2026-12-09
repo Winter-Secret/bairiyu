@@ -1,5 +1,6 @@
-import { edges, groups, routes, terms } from './terms.js';
+import { edges, groups, pathsByCase, pathsByScene, routes, terms } from './terms.js';
 import { termEvidence } from '../archives/catalog.js';
+import { events, records } from '../archives/catalog-data.js';
 import { openInterfaceTour } from '../guide/interface.js';
 
 const dialog = document.getElementById('glossary');
@@ -14,16 +15,31 @@ const progress = document.getElementById('glossary-progress');
 const resultCount = document.getElementById('glossary-result');
 const incidentTerms = document.getElementById('glossary-context');
 const note = document.getElementById('glossary-note');
+const noteHome = note.parentElement;
 const scene = document.getElementById('modal');
+const eventLaunch = document.getElementById('event-glossary-launch');
 const launch = document.getElementById('glossary-launch');
+const countyCase = document.getElementById('county-case');
+const sceneTabs = document.getElementById('places');
+const fieldTerms = document.getElementById('field-terms');
+const fieldRoute = document.getElementById('field-route');
+const fieldReadings = [
+  { route: 'flood', names: ['漫顶', '决口', '夺溜'] },
+  { route: 'report', names: ['签押房', '塘报', '勘灾'] },
+  { route: 'shelter', names: ['粥厂', '户书', '平粜'] },
+];
 const locations = new Map([
   ['签押房', 'office'], ['堤顶', 'crest'], ['仓粮', 'grain'], ['米价', 'market'],
   ['疫气', 'plague'], ['民心', 'morale'], ['朝誉', 'court'], ['合龙', 'breach'],
 ]);
 const noteLocation = note.querySelector('[data-gloss-locate]');
+const noteEvidence = note.querySelector('[data-gloss-evidence]');
 
 const byName = new Map(terms.map(term => [term.name, term]));
 const byGroup = new Map(groups.map(group => [group.id, group]));
+const byRoute = new Map(routes.map(route => [route.id, route]));
+const byEvidence = new Map(records.map(record => [record.id, record]));
+const byCase = new Map(events.map(entry => [entry.id, entry]));
 const aliases = new Map(terms.flatMap(term =>
   [term.name, ...term.aliases].map(word => [word, term.name])));
 const wordPattern = new RegExp(
@@ -63,6 +79,8 @@ let noteTerm = '';
 let shown = new Set();
 let incidentSignature = '';
 let sceneSignature = '';
+let countySignature = '';
+let fieldPlace;
 let logSignature = '';
 let orderSignature = '';
 let statsSignature = '';
@@ -105,8 +123,25 @@ function chip(name, caption = name) {
   return button;
 }
 
+function updateFieldReading() {
+  const place = Number(sceneTabs.querySelector('[aria-pressed="true"]')?.dataset.i ?? 0);
+  if (fieldPlace === place) return;
+  const reading = fieldReadings[place];
+  if (!reading) return;
+  const route = routes.find(value => value.id === reading.route);
+  fieldPlace = place;
+  fieldTerms.replaceChildren(...reading.names.map(name => chip(name)));
+  fieldRoute.dataset.glossOpenRoute = route.id;
+  fieldRoute.textContent = route.title;
+  fieldRoute.setAttribute('aria-label', '沿星图查看' + route.title);
+}
+
 const routeMenu = node('nav', 'gloss-routes');
-routeMenu.setAttribute('aria-label', '沿星图查看一件事');
+routeMenu.setAttribute('aria-label', '按主题查词');
+const casePaths = node('details', 'gloss-case-paths');
+const caseMenu = node('nav', 'gloss-routes');
+caseMenu.setAttribute('aria-label', '按案情查词');
+casePaths.append(node('summary', '', '沿案情看星图'), caseMenu);
 const recent = node('div', 'gloss-recent');
 recent.setAttribute('aria-label', '最近在游戏里见到的词');
 const legend = node('div', 'gloss-legend');
@@ -127,9 +162,11 @@ function buildMap() {
   for (const route of routes) {
     const button = node('button', 'gloss-route', route.title);
     button.dataset.glossRoute = route.id;
-    routeMenu.append(button);
+    (route.cases ? caseMenu : routeMenu).append(button);
   }
-  navigation.append(routeMenu, recent);
+  const routeGroup = node('div', 'gloss-route-group');
+  routeGroup.append(node('span', 'gloss-section-name', '沿专题查读'), routeMenu);
+  navigation.append(routeGroup, casePaths, recent);
   controls.before(navigation);
   mapViewport.before(legend);
   for (const group of [{ id: 'nearby', title: '当前关联' }, { id: 'all', title: '全图' }, ...groups]) {
@@ -265,6 +302,44 @@ function disclosure(title, ...paragraphs) {
   return section;
 }
 
+function evidenceLinks(ids) {
+  const links = node('div', 'gloss-evidence');
+  for (const id of ids) {
+    const record = byEvidence.get(id);
+    if (!record) continue;
+    const button = node('button', 'gloss-proof');
+    button.dataset.archive = id;
+    button.append(node('strong', '', id), node('span', '', record.anchor || record.locator || record.title));
+    button.setAttribute('aria-label', `在史料志查看 ${id}`);
+    links.append(button);
+  }
+  return links;
+}
+
+function routeReading(route) {
+  const source = disclosure('这条线的史料', route.evidence, route.boundary, route.citation);
+  if (route.sources?.length) source.append(evidenceLinks(route.sources));
+  detail.append(source);
+  if (!route.cases?.length && !route.atlas) return;
+  const caseLinks = node('div', 'gloss-case-links');
+  if (route.atlas) {
+    const [id, label] = route.atlas;
+    const button = node('button', 'gloss-chip', label);
+    button.dataset.atlasOpen = id;
+    button.setAttribute('aria-haspopup', 'dialog');
+    caseLinks.append(button);
+  }
+  for (const id of route.cases ?? []) {
+    const entry = byCase.get(id);
+    if (!entry) continue;
+    const button = node('button', 'gloss-chip', entry.name);
+    button.dataset.archive = id;
+    button.setAttribute('aria-label', '读案情「' + entry.name + '」');
+    caseLinks.append(button);
+  }
+  detail.append(caseLinks);
+}
+
 function renderDetail() {
   const term = byName.get(selected);
   detail.replaceChildren();
@@ -284,13 +359,15 @@ function renderDetail() {
   detail.append(node('p', '', term.meaning));
   if (activeRoute) {
     const index = activeRoute.terms.indexOf(selected);
+    detail.append(node('p', 'gloss-muted gloss-route-index', activeRoute.title + ' · ' + (index + 1) + '/' + activeRoute.terms.length));
     detail.append(node('p', 'gloss-route-step', activeRoute.steps[index]));
     const adjacent = node('div', 'gloss-route-adjacent');
     const previous = activeRoute.terms[index - 1];
     const next = activeRoute.terms[index + 1];
     if (previous) adjacent.append(chip(previous, `‹ ${previous}`));
     if (next) adjacent.append(chip(next, `${next} ›`));
-    detail.append(adjacent, disclosure('这条线的史料', activeRoute.evidence, activeRoute.citation));
+    detail.append(adjacent);
+    routeReading(activeRoute);
   } else {
     const example = node('section');
     example.append(node('h4', '', '在游戏里'), node('p', '', term.inGame));
@@ -300,15 +377,7 @@ function renderDetail() {
   if (ids.length) {
     const reading = node('section');
     reading.append(node('h4', '', '到史料志核对'));
-    const links = node('div', 'gloss-evidence');
-    for (const id of ids) {
-      const button = node('button', 'gloss-chip', id);
-      button.type = 'button';
-      button.dataset.archive = id;
-      button.setAttribute('aria-label', `在史料志查看 ${id}`);
-      links.append(button);
-    }
-    reading.append(links);
+    reading.append(evidenceLinks(ids));
     detail.append(reading);
   }
   const connected = activeRoute ? [] : edges.filter(edge => edge[0] === selected || edge[1] === selected);
@@ -370,7 +439,7 @@ function refresh() {
   if (!shown.has(selected)) selected = '';
   layoutMap();
   renderStars();
-  for (const button of routeMenu.children) {
+  for (const button of [...routeMenu.children, ...caseMenu.children]) {
     button.setAttribute('aria-pressed', String(button.dataset.glossRoute === activeRoute?.id));
   }
   for (const button of filters.children) {
@@ -410,19 +479,23 @@ function select(name, focusDetail = false, scrollDetail = true) {
   }
 }
 
-function openMap(trigger, name = '') {
-  const clock = document.getElementById('auto-time');
-  if (clock.getAttribute('aria-pressed') === 'true') clock.click();
+function openMap(trigger, name = '', routeId = '') {
+  for (const id of ['auto-time', 'gate-flow']) {
+    const clock = document.getElementById(id);
+    if (clock?.getAttribute('aria-pressed') === 'true') clock.click();
+  }
   if (!dialog.open) openingControl = trigger;
   launch.classList.remove('has-new-stars');
   launch.removeAttribute('aria-description');
-  activeRoute = undefined;
+  activeRoute = byRoute.get(routeId);
+  casePaths.open = Boolean(activeRoute?.cases);
   activeGroup = 'all';
   query.value = '';
-  nearby = true;
-  selected = (byName.has(name) && name) || [...encountered].at(-1) || '志桩';
+  nearby = !activeRoute;
+  selected = activeRoute?.terms[0] || (byName.has(name) && name) || [...encountered].at(-1) || '志桩';
   if (!dialog.open) dialog.showModal();
-  if (name) select(name, true);
+  if (activeRoute) select(selected, false, false);
+  else if (name) select(name, true);
   else refresh();
 }
 
@@ -433,6 +506,7 @@ function closeNote(restoreFocus = false) {
   trigger?.removeAttribute('aria-expanded');
   if (typeof note.hidePopover === 'function') note.hidePopover();
   note.hidden = true;
+  if (note.parentElement !== noteHome) noteHome.append(note);
   if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true });
 }
 
@@ -449,6 +523,8 @@ function openNote(trigger, name) {
     openMap(trigger, name);
     return;
   }
+  const activeDialog = trigger.closest('dialog[open]');
+  if (activeDialog) activeDialog.append(note);
   noteTrigger = trigger;
   noteTerm = name;
   markRead(name);
@@ -460,6 +536,12 @@ function openNote(trigger, name) {
   context.textContent = term.inGame;
   context.hidden = !term.inGame;
   noteLocation.hidden = !locations.has(name);
+  const evidenceId = termEvidence[name]?.[0];
+  noteEvidence.hidden = !evidenceId;
+  if (evidenceId) {
+    noteEvidence.dataset.archive = evidenceId;
+    noteEvidence.textContent = '查史料 · ' + evidenceId;
+  }
   note.querySelector('[data-gloss-expand]').textContent = '看星图';
   const anchor = trigger.getBoundingClientRect();
   note.hidden = false;
@@ -479,7 +561,8 @@ dialog.addEventListener('click', event => {
     dialog.close();
   } else if (button.dataset.glossRoute) {
     nearby = false;
-    activeRoute = routes.find(route => route.id === button.dataset.glossRoute);
+    activeRoute = byRoute.get(button.dataset.glossRoute);
+    if (activeRoute.cases) casePaths.open = true;
     query.value = '';
     select(activeRoute.terms[0], false, false);
   } else if (button.dataset.glossFilter) {
@@ -525,9 +608,10 @@ document.addEventListener('click', event => {
   const target = event.target;
   if (dialog.contains(target)) return;
   const mapLink = target.closest('[data-gloss-launch]');
-  if (mapLink && (!dialog.open || mapLink.dataset.glossName)) {
+  if (mapLink && (!dialog.open || mapLink.dataset.glossName || mapLink.dataset.glossOpenRoute)) {
     closeNote();
-    openMap(mapLink, mapLink.dataset.glossName);
+    if (dialog.open) mapLink.closest('dialog[open]')?.close();
+    openMap(mapLink, mapLink.dataset.glossName, mapLink.dataset.glossOpenRoute);
     return;
   }
   if (dialog.open) return;
@@ -617,13 +701,30 @@ function annotate(root) {
 }
 
 const annotatedRoots = '#m-kicker, #m-title, #m-body, #m-dlg p, #m-dlg .who, #m-dlg .cast-role, #m-dlg .cast-line, #m-stage, #m-brief, #log .li, #pcr-sub, #river-signal, #mouth-state, #stats .stat, #stats .market, #stats .ultimatum, #roll-to, #orders .dispatch-context, #order-draft-title, #orders .dispatch-effect, #weather';
+const countyTerms = '.county-scene blockquote p, .county-finding';
 const watchedRoots = [...document.querySelectorAll('#m-kicker, #m-title, #m-stage, #m-body, #m-brief, #m-dlg, #m-opts, #log, #pcr-sub, #river-signal, #mouth-state, #stats, #roll-to, #orders, #weather')];
 const observer = new MutationObserver(updateTerms);
+
+function setScenePath(button, route, generic = false) {
+  if (!button) return;
+  button.hidden = !route && !generic;
+  if (route) button.dataset.glossOpenRoute = route.id;
+  else delete button.dataset.glossOpenRoute;
+  const label = route ? '星图 · ' + route.title : '星图';
+  if (button.textContent !== label) button.textContent = label;
+}
 
 function updateTerms() {
   observer.disconnect();
   try {
+    updateFieldReading();
+    setScenePath(eventLaunch, byRoute.get(pathsByScene.get(scene.dataset.glossScene)), true);
+    const countyLink = countyCase.open && countyCase.querySelector('[data-gloss-case]');
+    if (countyLink) setScenePath(countyLink, pathsByCase.get(countyLink.dataset.glossCase));
     for (const root of document.querySelectorAll(annotatedRoots)) annotate(root);
+    const countyText = countyCase.open
+      ? [...countyCase.querySelectorAll(countyTerms)].map(root => root.textContent).join('\n') : '';
+    if (countyCase.open) for (const root of countyCase.querySelectorAll(countyTerms)) annotate(root);
     for (const order of document.querySelectorAll('#orders .order-line')) {
       const name = findTerms(order.querySelector('.order-name')?.textContent || '')[0];
       if (name && !order.hasAttribute('title')) order.title = byName.get(name).meaning;
@@ -658,6 +759,10 @@ function updateTerms() {
       sceneSignature = sceneText;
       names.push(...findTerms(sceneText));
     }
+    if (countyText !== countySignature) {
+      countySignature = countyText;
+      names.push(...findTerms(countyText));
+    }
     const statsText = document.getElementById('stats')?.textContent || '';
     if (statsText !== statsSignature) {
       statsSignature = statsText;
@@ -670,7 +775,9 @@ function updateTerms() {
     for (const root of watchedRoots) {
       observer.observe(root, { childList: true, characterData: true, subtree: true });
     }
-    observer.observe(scene, { attributes: true, attributeFilter: ['class'] });
+    observer.observe(scene, { attributes: true, attributeFilter: ['class', 'data-gloss-scene'] });
+    observer.observe(sceneTabs, { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] });
+    observer.observe(countyCase, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
   }
 }
 

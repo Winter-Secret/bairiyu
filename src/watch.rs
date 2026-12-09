@@ -1,7 +1,7 @@
 //! 24 小时汛簿：差事、船班和报信共用一条时间线。
-use crate::game::{OrderTicket, ORDERS, SEC_NAMES};
+use crate::game::{City, OrderTicket, ORDERS, SEC_NAMES};
 use crate::gate::{self, Trip};
-use crate::magistrate::Task;
+use crate::magistrate::{Desk, Task};
 
 pub const START_HOUR: u32 = 6;
 
@@ -9,7 +9,7 @@ pub const START_HOUR: u32 = 6;
 pub enum Lane { Dike, Boat, Office, Magistrate }
 impl Lane {
     pub fn word(self) -> &'static str {
-        match self { Self::Dike => "河工", Self::Boat => "渡船", Self::Office => "差房", Self::Magistrate => "知县" }
+        match self { Self::Dike => "河工", Self::Boat => "渡船", Self::Office => "差房", Self::Magistrate => "你亲办" }
     }
     pub fn css(self) -> &'static str {
         match self { Self::Dike => "dike", Self::Boat => "boat", Self::Office => "office", Self::Magistrate => "magistrate-lane" }
@@ -32,10 +32,18 @@ pub fn spec(id: &str) -> Spec {
     Spec {lane,hours}
 }
 
+pub fn field_lane(task: Task) -> Option<Lane> {
+    match task {
+        Task::Brace(_) => Some(Lane::Dike),
+        Task::StoreGrain | Task::OpenReserve | Task::ServePorridge | Task::SplitQueue => Some(Lane::Office),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Work {
     Order(OrderTicket), Gate(Trip), GatePrep, StoryOrder(&'static str, &'static str, usize),
-    Mouth(u8, u32, usize), Personal(Task), CountyCase(usize, usize), NeighborAid(crate::neighbors::Aid),
+    Mouth(u8, u32, usize), Personal(Task), FieldOrder(Task), CountyCase(usize, usize), NeighborAid(crate::neighbors::Aid),
 }
 
 impl Work {
@@ -44,7 +52,7 @@ impl Work {
             Self::Order(order) => order.def.labor,
             Self::StoryOrder(id, _, choice) => (-crate::events::get(id).opts[choice].d.labor).max(0.0),
             Self::Mouth(stage, _, _) => crate::game::City::mouth_crew(stage),
-            Self::Personal(task) => task.crew(),
+            Self::Personal(task) | Self::FieldOrder(task) => task.crew(),
             Self::CountyCase(id, choice) => crate::story::find(id).map_or(0.0, |case| f64::from(case.options[choice].crew)),
             Self::NeighborAid(aid) => aid.labor(),
             Self::Gate(_) | Self::GatePrep => 0.0, // 南门差事限当夜，不跨子正。
@@ -63,7 +71,7 @@ impl Job {
             Work::NeighborAid(aid) => aid.work().map_or("邻县覆函", |(_, _, name)| name),
             Work::Mouth(0,_,_) => "挂缆合龙",
             Work::Mouth(_,_,_) => "填漏压实",
-            Work::Personal(task) => task.name(),
+            Work::Personal(task) | Work::FieldOrder(task) => task.name(),
             Work::CountyCase(id, _) => crate::story::find(id).map_or("县务", |case| case.title),
             Work::Order(o) => ORDERS.iter().find(|r| r.id == o.def.id).map_or("差事", |r| r.name),
         }
@@ -77,13 +85,18 @@ impl Job {
             Work::StoryOrder(_, _, _) => None,
             Work::NeighborAid(aid) => Some(crate::neighbors::county_word(aid.county)),
             Work::Mouth(_,_,i) => SEC_NAMES.get(i).copied(),
-            Work::Personal(task) => task.bank().and_then(|i| SEC_NAMES.get(i).copied()),
+            Work::Personal(task) | Work::FieldOrder(task) => task.bank().and_then(|i| SEC_NAMES.get(i).copied()),
             Work::CountyCase(id, _) => crate::story::find(id).map(|case| crate::story::PLACES[case.place as usize]),
             Work::Order(o) => o.target.and_then(|i| SEC_NAMES.get(i).copied()),
         }
     }
     pub fn target(self) -> Option<usize> {
-        match self.work { Work::Order(o) => o.target, Work::Mouth(_,_,i) => Some(i), _ => None }
+        match self.work {
+            Work::Order(o) => o.target,
+            Work::Mouth(_,_,i) => Some(i),
+            Work::FieldOrder(task) => task.bank(),
+            _ => None,
+        }
     }
     pub fn progress(self, now: u32) -> f32 {
         ((now.saturating_sub(self.start)) as f32 / (self.due-self.start).max(1) as f32).clamp(0.0, 1.0)
@@ -96,6 +109,14 @@ impl Watch {
     pub fn hour(&self) -> u32 { self.time % 24 }
     pub fn active(&self,lane:Lane) -> Option<Job> { self.jobs.iter().copied().find(|j| j.lane == lane) }
     pub fn busy(&self, lane: Lane) -> bool { self.active(lane).is_some() }
+    pub fn field_lack(&self, task: Task, city: &City, desk: &Desk) -> Option<&'static str> {
+        let Some(lane) = field_lane(task) else { return Some("请亲自核验"); };
+        desk.unavailable(task, city).or_else(|| {
+            if city.ap == 0 { Some("今日差令已用完") }
+            else if self.busy(lane) { Some("经办人尚未回差") }
+            else { None }
+        })
+    }
     pub fn issue(&mut self, lane: Lane, hours: u32, work: Work) {
         debug_assert!(!self.busy(lane));
         self.jobs.push(Job { lane, work, start: self.time, due: self.time+hours.max(1), receipt: None });

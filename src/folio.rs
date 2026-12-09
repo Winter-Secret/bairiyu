@@ -4,7 +4,7 @@ use crate::events::EventDef;
 use crate::game::{fmt_n, Bulletin, City, Kind, Msg, SEC_NAMES};
 
 #[derive(Clone, Copy)]
-pub enum Subject { River, Boat, Relief, Grain, Health, Papers, Market, Field, Guard, Stakes, Gate }
+pub enum Subject { River, Wall, Boat, Relief, Grain, Health, Papers, Market, Field, Guard, Stakes, Gate }
 
 use Subject::*;
 
@@ -13,7 +13,7 @@ impl Subject {
         match self {
             River => "river", Boat => "boat", Relief => "relief", Grain => "grain",
             Health => "health", Papers => "papers", Market => "market", Field => "field", Guard => "guard",
-            Stakes => "stakes", Gate => "gate",
+            Stakes => "stakes", Gate => "gate", Wall => "westwall",
         }
     }
 
@@ -29,7 +29,7 @@ impl Subject {
         let people = ("已安置", fmt_n(city.sheltered), "人", city.sheltered / city.pop.max(1.0));
         let water = ("河水位", format!("{:.2}", city.water), "丈", city.water / 10.0);
         match self {
-            River | Stakes => {
+            River | Stakes | Wall => {
                 let bank = bank.unwrap_or_else(|| city.critical_bank());
                 let margin = city.bank_clearance(bank) * 10.0;
                 [water, (SEC_NAMES[bank], format!("{margin:+.1}"), "尺 · 距堤顶", margin / 40.0), labor]
@@ -49,9 +49,58 @@ impl Subject {
 #[derive(Clone, Copy)]
 pub struct Plate(pub Subject, pub &'static str);
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity { Urgent, Important, Routine }
+
+impl Severity {
+    pub fn stamp(self) -> String {
+        let (grade, label, hint) = match self {
+            Self::Urgent => ("urgent", "急件", "正在出险或临近处置时限"),
+            Self::Important => ("important", "要件", "涉及重要调度、查核或交接"),
+            Self::Routine => ("routine", "常件", "日常来报，按当前人手安排"),
+        };
+        format!("<span class=\"case-seal\" data-severity=\"{grade}\" title=\"{hint}\">{label}</span>")
+    }
+}
+
+pub fn case_severity(id: usize, hours_left: u32) -> Severity {
+    use Severity::*;
+    if hours_left <= 8 { return Urgent; }
+    match id {
+        3 | 5 | 6 | 20 | 21 => Urgent,
+        1 | 2 | 4 | 11 | 14 | 16 | 17 | 18 | 19 | 22 | 24 | 27 | 29 | 30 | 31 | 32 | 34 => Important,
+        _ => Routine,
+    }
+}
+
+pub fn event_severity(id: &str) -> Severity {
+    use Severity::*;
+    match id {
+        "peak1" | "peak2" | "piping" | "crack" | "river" | "plague" | "well" | "mutiny"
+        | "xiangfu_gate" | "ev_gate_cry" | "ev_crowded" | "refugee_mob" | "labor_strike" => Urgent,
+        "opening" | "strategy_briefing" | "last" | "court_session" | "xiangfu_reports"
+        | "censor" | "estimate" | "estimate_copy" | "estimate_debt" | "tickets"
+        | "audit_clear" | "audit_debt" | "audit_paid" | "audit_village" | "courtcall"
+        | "tax" | "riot" | "standoff_grain" | "standoff_labor" | "standoff_levy"
+        | "power_gentry_refugee" | "power_merchant_farmer" | "power_labor_gentry" => Important,
+        _ => Routine,
+    }
+}
+
+pub fn neighbor_severity(kind: crate::neighbors::AskKind, hours_left: u32) -> Severity {
+    use crate::neighbors::AskKind::*;
+    if hours_left <= 8 { return Severity::Urgent; }
+    match kind {
+        Boat | Corvee | Refugee => Severity::Urgent,
+        Grain | Haul | Complaint => Severity::Important,
+        Water => Severity::Routine,
+    }
+}
+
 pub fn event(id: &str) -> Plate {
     let (subject, exhibit) = match id {
         "opening" => (Stakes, "东堤脚下的护堤桩"),
+        "strategy_briefing" => (River, "祥符府城与城外黄河"),
         "xiangfu_reports" => (River, "万锦滩、沁河两路水报"),
         "xiangfu_watch" => (Boat, "三更绷紧的船缆"),
         "xiangfu_verify" => (Papers, "驿差带回的探报"),
@@ -66,7 +115,7 @@ pub fn event(id: &str) -> Plate {
         "tax" => (Boat, "等着装船的漕粮"),
         "courtcall" => (Papers, "未署名的京师调粮信"),
         "censor" => (Papers, "御史要看的河工文册"),
-        "peak1" => (River, "西北墙脚与靠墙粥锅"),
+        "peak1" => (Wall, "浑水直冲西北城墙脚"),
         "riot" => (Relief, "门板背面的三个棚号"),
         "relief_queue" => (Grain, "仓门新开的一处发米点"),
         "relief_visit" => (Papers, "逐户走访的回执"),
@@ -166,7 +215,8 @@ pub fn event(id: &str) -> Plate {
 pub fn case(id: usize, exhibit: &'static str) -> Plate {
     let subject = match id {
         1 => Stakes,
-        4 | 5 | 10 | 24 | 29 | 31 => River,
+        5 => Wall,
+        4 | 10 | 24 | 29 | 31 => River,
         3 => Gate,
         6 | 9 | 19 | 20 | 21 | 22 => Boat,
         12 | 13 | 14 | 16 | 17 | 23 => Relief,
@@ -175,14 +225,27 @@ pub fn case(id: usize, exhibit: &'static str) -> Plate {
         27 | 28 | 33 => Field,
         _ => Papers,
     };
-    Plate(subject, exhibit)
+    let caption = if id == 9 { "等待靠岸卸粮的船" } else { exhibit };
+    Plate(subject, caption)
 }
 
 pub fn picture(plate: Plate) -> String {
+    let (exhibit, label) = match plate.0 {
+        Wall => ("浑水直冲西北城墙脚", "据奏档绘景"),
+        _ => (plate.1, "绘景"),
+    };
     format!(
-        "<figure class=\"folio-plate\" data-art=\"{}\"><div class=\"folio-landscape\" role=\"img\" aria-label=\"{} · 题材绘景\"></div><figcaption><small>绘景</small>{}</figcaption></figure>",
-        plate.0.art(), plate.1, plate.1
+        "<figure class=\"folio-plate\" data-art=\"{}\"><div class=\"folio-landscape\" role=\"img\" aria-label=\"{exhibit} · {label}\"></div><figcaption><small>{label}</small>{exhibit}</figcaption></figure>",
+        plate.0.art()
     )
+}
+
+pub fn map_thumbnail(topic: &str) -> String {
+    match topic {
+        "gate" | "names" | "floodtrace" | "supply" | "westwall" | "westlow" =>
+            format!("<county-map-preview data-topic=\"{topic}\" aria-hidden=\"true\"></county-map-preview>"),
+        _ => "<img src=\"./assets/atlas/xiangfu.webp\" alt=\"\">".to_string(),
+    }
 }
 
 pub fn situation(plate: Plate, city: &City) -> String {
@@ -325,6 +388,16 @@ pub fn neighbor(kind: crate::neighbors::AskKind) -> Plate {
         AskKind::Haul => Plate(Field, "中牟等夫役挖通的排水沟"),
         AskKind::Complaint => Plate(Papers, "具禀抚台的责问公文"),
     }
+}
+
+pub fn river_neighbor(kind: crate::neighbors::AskKind) -> Plate {
+    use crate::neighbors::AskKind::*;
+    let subject = match kind {
+        Water | Complaint => Papers, Boat => Subject::Boat, Corvee => River, Grain => Subject::Grain,
+        Refugee => Relief, Haul => Field,
+    };
+    let title = crate::neighbor_cases::get(kind).map_or("邻县来函", |event| event.title);
+    Plate(subject, title)
 }
 
 pub fn neighbor_receipt(index: usize, plate: Plate, time: u32, decision: &'static str, note: &Msg,

@@ -69,6 +69,7 @@
 .folio-plate[data-art="guard"]  { --painting: url("./folio/guard.webp"); }
 .folio-plate[data-art="stakes"] { --painting: url("./broken-stakes.webp"); --fallback: url("./river.jpg"); }
 .folio-plate[data-art="gate"]   { --painting: url("./south-gate.webp"); --fallback: url("./river.jpg"); }
+.folio-plate[data-art="westwall"] { --painting: url("./folio/westwall-impact.jpg"); --fallback: url("./river.jpg"); --focal: 58%; }
 
 .folio-landscape {
   min-height: clamp(136px, 23vh, 200px);

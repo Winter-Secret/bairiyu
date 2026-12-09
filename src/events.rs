@@ -41,6 +41,26 @@ const fn fopt(
     Opt { label, detail, d, result, special, fac }
 }
 
+pub static STRATEGY_BRIEFING: EventDef = EventDef {
+    id: "strategy_briefing",
+    kicker: "签押房 · 议备汛",
+    title: "议定备汛方略",
+    quote: "",
+    source: "",
+    body: "师爷把安置册、旧渠图和东堤工单排在案头。低处住户等高地，旧渠可以另领一道水，东堤也等着新土。先看手头银两和哪处最急，再决定接下来把力气放在哪里。",
+    opts: &[
+        fopt("先安置低处住户", "徙民让水", Delta { silver: -300.0, morale: -6.0, ..Delta::ZERO },
+            "高地开始搭棚。有人先随牛车撤，有人仍惦记水边那片麦。", "open_up",
+            &[("流民", 6.0), ("士绅", -3.0), ("农户", -3.0)]),
+        fopt("先疏理分洪旧渠", "开渠分洪", Delta { silver: -900.0, water: -0.18, price: 0.02, ..Delta::ZERO },
+            "旧渠先行分水。洼地接下这股水，市口粮行也把价牌往上挪了一格。", "open_mid",
+            &[("农户", -3.0), ("商贾", 3.0), ("河工", 2.0)]),
+        fopt("先增筑东堤", "缮完故堤", Delta { silver: -500.0, dike: 0.50, wet: 12.0, ..Delta::ZERO },
+            "东堤先添一层土。老杜掐了掐脚边的湿泥，嘱咐值夜的人再沿这一段看一遍。", "open_low",
+            &[("河工", 5.0), ("农户", -2.0), ("士绅", 2.0)]),
+    ],
+};
+
 pub static EVENTS: &[EventDef] = &[
     // ---------------- 定方略 ----------------
     EventDef {
@@ -229,7 +249,7 @@ pub static EVENTS: &[EventDef] = &[
         title: "京师调粮",
         quote: "漕转山东粟，以给中都官。",
         source: "《史记·平准书》",
-        body: "朝中念你治河得力，行文下来：邻郡河工危急，调汴州漕粮二千石，并要在堤夫役中抽人北去，克日开船。来使笑得很客气：『府君如今在朝中，是有名字的人了。』——名字越响，差事越重；这桩应得越顺，下一桩便来得越快。",
+        body: "朝中念你治河得力，行文下来：邻郡河工危急，调汴州漕粮二千石，并要在堤夫役中抽人北去，克日开船。来使笑得很客气：『大人如今在朝中，是有名字的人了。』——名字越响，差事越重；这桩应得越顺，下一桩便来得越快。",
         opts: &[
             fopt(
                 "应命输粮，不误朝期",
@@ -643,7 +663,7 @@ pub static EVENTS: &[EventDef] = &[
         title: "闭门谢客",
         quote: "礼义廉耻，国之四维；四维不张，国乃灭亡。",
         source: "《管子·牧民》",
-        body: "城中几家大族同时闭门，捐输停了，义仓上锁，县学教谕也托病不来。管事递话：『府君若还当我们是个人，便该有个说法。』",
+        body: "城中几家大族同时闭门，捐输停了，义仓上锁，县学教谕也托病不来。管事递话：『大人若还当我们是个人，便该有个说法。』",
         opts: &[
             fopt("亲往拜访，许以旌表", "银 180", Delta { silver: -180.0, morale: 3.0, ..Delta::ZERO }, "你在阶下站了半个时辰，匾额挂上，门开了。", "", &[("士绅", 12.0), ("流民", -2.0)]),
             fopt("查其田亩，加征", "银 +500", Delta { silver: 500.0, morale: -3.0, ..Delta::ZERO }, "田册摊开，银子入库，门第从此不上你的街。", "", &[("士绅", -8.0), ("农户", 4.0)]),
@@ -761,7 +781,7 @@ pub static EVENTS: &[EventDef] = &[
         title: "程仪事发",
         quote: "吏不畏吾严而畏吾廉，民不服吾能而服吾公。",
         source: "《官箴》",
-        body: "你送御史的五百两，被随行书吏记在一本不该留的簿子上。如今簿子到了按察司，来人文质彬彬，只问：『去岁河工一笔，账目不清，府君可还记得？』",
+        body: "你送御史的五百两，被随行书吏记在一本不该留的簿子上。如今簿子到了按察司，来人文质彬彬，只问：『去岁河工一笔，账目不清，大人可还记得？』",
         opts: &[
             fopt("再送三百两，买他闭嘴", "银 300，朝誉 -3", Delta { silver: -300.0, court: -3.0, ..Delta::ZERO }, "第二本簿子也烧了。你开始数自己还有几本。", "", &[("士绅", 2.0)]),
             fopt("上疏自劾，听候处分", "朝誉 -8，民心 +3", Delta { court: -8.0, morale: 3.0, ..Delta::ZERO }, "你把事情原原本本写上，末了写『臣罪当诛』。城里传开了，百姓说你敢认。", "", &[("士绅", 4.0), ("农户", 2.0)]),
@@ -875,7 +895,7 @@ pub static EVENTS: &[EventDef] = &[
                 "连本带息，今日结清",
                 "粮 700 · 银 260；两方复归",
                 Delta { grain: -700.0, silver: -260.0, morale: 2.0, court: 1.0, ..Delta::ZERO },
-                "管事对着光验了银子，拱手：『府君是守信的人。』",
+                "管事对着光验了银子，拱手：『大人是守信的人。』",
                 "",
                 &[("士绅", 7.0), ("商贾", 6.0)],
             ),
@@ -979,7 +999,7 @@ pub static EVENTS: &[EventDef] = &[
                 "开仓平粜，先压米价",
                 "粮 -600；农户、流民归心，商贾离心",
                 Delta { grain: -600.0, morale: 5.0, price: -0.03, ..Delta::ZERO },
-                "仓门一开，牌价落了二钱。钱掌柜把算盘一合，说了句『府君好手笔』。",
+                "仓门一开，牌价落了二钱。钱掌柜把算盘一合，说了句『大人好手笔』。",
                 "",
                 &[("商贾", -10.0), ("农户", 8.0), ("流民", 5.0)],
             ),
@@ -1093,11 +1113,11 @@ const D_NAMES: &[Line] = &[
 
 const D_CENSOR: &[Line] = &[
     ln("御史", "官", "此工，费银几何？"),
-    ln("随行书吏", "吏", "卑职只照实记。府君想好了再说。"),
+    ln("随行书吏", "吏", "卑职只照实记。大人想好了再说。"),
 ];
 
 const D_COURT: &[Line] = &[
-    ln("来使", "官", "府君如今在朝中，是有名字的人了。"),
+    ln("来使", "官", "大人如今在朝中，是有名字的人了。"),
     ln("师爷", "吏", "名字越响，差事越重。这一船粮应得越顺，下一桩便来得越快。"),
 ];
 
@@ -1134,7 +1154,7 @@ const D_MUTINY: &[Line] = &[
 ];
 
 const D_GENTRY: &[Line] = &[
-    ln("沈府管事", "士绅", "府君若还当我们是个人，便该有个说法。"),
+    ln("沈府管事", "士绅", "大人若还当我们是个人，便该有个说法。"),
     ln("师爷", "吏", "义仓上了锁，县学教谕也托病不来。城里的话，如今先从他们嘴里出。"),
 ];
 
@@ -1170,12 +1190,12 @@ const D_TAX: &[Line] = &[
 
 const D_ST_GRAIN: &[Line] = &[
     ln("沈府管事", "士绅", "仓里的粮，是备大汛的。今日散了，明日决口，拿什么赈？"),
-    ln("周三", "流民", "大汛还没来，人先饿死了。府君，我们只要今日的米。"),
+    ln("周三", "流民", "大汛还没来，人先饿死了。大人，我们只要今日的米。"),
 ];
 
 const D_ST_LABOR: &[Line] = &[
     ln("老杜", "河工", "工钱三月没发，料钱倒涨了三倍。大人，这堤是给谁修的？"),
-    ln("料商", "商贾", "汛期料贵，天经地义。府君先付半数，船上的料今夜就卸。"),
+    ln("料商", "商贾", "汛期料贵，天经地义。大人先付半数，船上的料今夜就卸。"),
 ];
 
 const D_ST_LEVY: &[Line] = &[
@@ -1185,20 +1205,20 @@ const D_ST_LEVY: &[Line] = &[
 ];
 
 const D_DEBT: &[Line] = &[
-    ln("沈府管事", "士绅", "府君当日说『秋后』。如今秋汛都过了，账总该有个说法。"),
-    ln("钱掌柜", "商贾", "船脚钱我先垫的，伙计们还等着发工钱。府君一句话，我也好回话。"),
+    ln("沈府管事", "士绅", "大人当日说『秋后』。如今秋汛都过了，账总该有个说法。"),
+    ln("钱掌柜", "商贾", "船脚钱我先垫的，伙计们还等着发工钱。大人一句话，我也好回话。"),
 ];
 
 const D_SESSION: &[Line] = &[
     ln("沈府管事", "士绅", "今年请免杂役。堤上的人，我们出，银子，不能再出。"),
-    ln("王里正", "农户", "田里水还没退，壮丁再抽，秋粮就绝了。求府君留人。"),
+    ln("王里正", "农户", "田里水还没退，壮丁再抽，秋粮就绝了。求大人留人。"),
     ln("钱掌柜", "商贾", "漕船要先行，官价也得有个数。不然船都泊在城外不动。"),
     ln("周三", "流民", "粥棚的锅越换越小。今日再不添粮，明早城门口就有人躺着。"),
     ln("老杜", "河工", "我们就一句话：欠的工钱发了，堤，我们死守。"),
 ];
 
 const D_POWER_GATE: &[Line] = &[
-    ln("沈府管事", "士绅", "棚户沿街支锅，夜里吵得前街不得安睡。府君不管，沈家只好自己派人来管。"),
+    ln("沈府管事", "士绅", "棚户沿街支锅，夜里吵得前街不得安睡。大人不管，沈家只好自己派人来管。"),
     ln("周三", "流民", "我们只要一块能支锅的干地。挪出城，雨里连口热水都没有。"),
     ln("沈府管事", "士绅", "城里有城里的规矩。"),
 ];
@@ -1210,7 +1230,7 @@ const D_POWER_PRICE: &[Line] = &[
 ];
 
 const D_POWER_WAGE: &[Line] = &[
-    ln("老杜", "河工", "三张欠条，半年工钱。府君给一句实话，弟兄们好上堤。"),
+    ln("老杜", "河工", "三张欠条，半年工钱。大人给一句实话，弟兄们好上堤。"),
     ln("沈府管事", "士绅", "料银早解到县库，沈家没有再垫的道理。"),
     ln("老杜", "河工", "那我们就在这儿等县库开门。"),
 ];
@@ -1459,7 +1479,8 @@ pub fn option_lack(city: &City, ev: &EventDef, i: usize, watch: &Watch) -> Optio
     shortfall(city, &ev.opts[i])
 }
 pub fn cannot_answer(city: &City, ev: &EventDef, watch: &Watch) -> bool {
-    !ev.opts.is_empty() && ev.opts.iter().enumerate().all(|(i,_)| option_lack(city, ev, i, watch).is_some())
+    ev.id != STRATEGY_BRIEFING.id && !ev.opts.is_empty()
+        && ev.opts.iter().enumerate().all(|(i,_)| option_lack(city, ev, i, watch).is_some())
 }
 pub fn defer(city: &mut City, ev: &EventDef) -> Msg {
     if ev.id=="censor" { city.audit_day=city.day+4; }
@@ -1519,6 +1540,13 @@ fn choose_part(city: &mut City, ev: &EventDef, idx: usize, reserved: bool) -> Ms
         bank.wet = (bank.wet + d.wet).clamp(0.0, 100.0);
         let hazard_change = [-0.30, -0.22, 0.05][idx];
         bank.hazard = (bank.hazard + hazard_change).clamp(0.0, 1.0);
+        d.dike = 0.0;
+        d.wet = 0.0;
+    }
+    if ev.id == STRATEGY_BRIEFING.id && o.special == "open_low" {
+        let east = &mut city.sections[2];
+        east.dike = (east.dike + d.dike).min(DIKE_CAP);
+        east.wet = (east.wet + d.wet).min(100.0);
         d.dike = 0.0;
         d.wet = 0.0;
     }
@@ -1585,7 +1613,7 @@ fn choose_part(city: &mut City, ev: &EventDef, idx: usize, reserved: bool) -> Ms
         }
         "open_up" => {
             // 高阜属于本县，移居仍记户口，不列入殁者。
-            city.sheltered = (city.pop * 0.06).round();
+            city.sheltered = city.sheltered.max((city.pop * 0.06).round());
             city.strategy = 1;
             city.evacuated = true;
         }

@@ -65,6 +65,58 @@ fn refugees_wait_for_the_shared_ferry_and_land_only_at_completion() {
 }
 
 #[test]
+fn historical_activity_responds_to_field_conditions_and_does_not_repeat() {
+    let mut city = City::new(1841);
+    city.neighbors.enable_historical();
+    let next = city.neighbors.list[2].next;
+    assert!(crate::neighbor_cases::trigger(&city, 2, next, false).is_none());
+    city.flood = 1.5;
+    city.day = next;
+    assert!(neighbors::requestable(&city, 2));
+    neighbors::initiate(&mut city, 2).unwrap();
+    assert_eq!(city.neighbors.list[2].ask.unwrap().kind as u8, AskKind::Haul as u8);
+    let mut watch = Watch { time: (next - 1) * 24 + 6, jobs: Vec::new() };
+    let (_, lane) = neighbors::send(&mut city, &mut watch, 2, false).unwrap();
+    assert_eq!(lane, Some(Lane::Dike));
+    assert_eq!(city.flood, 1.5);
+    let ready = (0..10).flat_map(|_| watch.tick()).next().unwrap();
+    let Work::NeighborAid(aid) = ready.work else { panic!("expected neighbor work"); };
+    neighbors::finish(&mut city, aid);
+    assert!((city.flood - 0.1).abs() < 0.00001);
+    city.flood = 1.5;
+    assert!(crate::neighbor_cases::trigger(&city, 2, next + 5, true).is_none());
+}
+
+#[test]
+fn historical_relief_at_the_border_leaves_urban_population_unchanged() {
+    let mut city = City::new(1841);
+    city.neighbors.enable_historical();
+    city.neighbors.list[2].ask = Some(Ask { kind: AskKind::Refugee, due: 7 });
+    let mut watch = Watch::new();
+    let before = (city.pop, city.grain, city.plague);
+    let (_, lane) = neighbors::send(&mut city, &mut watch, 2, true).unwrap();
+    assert_eq!(lane, Some(Lane::Office));
+    assert_eq!(city.grain, before.1 - 260.0);
+    let ready = (0..6).flat_map(|_| watch.tick()).next().unwrap();
+    let Work::NeighborAid(aid) = ready.work else { panic!("expected neighbor work"); };
+    neighbors::finish(&mut city, aid);
+    assert_eq!((city.pop, city.plague), (before.0, before.2));
+    assert!(city.neighbors.list[2].promise.is_none());
+}
+
+#[test]
+fn historical_shared_survey_shortens_the_later_rescue_route() {
+    let mut city = City::new(1841);
+    city.neighbors.enable_historical();
+    let work = |city: &City| neighbors::Aid::new(city, 0, AskKind::Boat, false).work().unwrap();
+    assert_eq!(work(&city).1, 8);
+    let survey = neighbors::Aid::new(&city, 0, AskKind::Water, false);
+    neighbors::finish(&mut city, survey);
+    assert_eq!(work(&city).1, 6);
+    assert!(city.report > 0);
+}
+
+#[test]
 fn county_gate_seal_does_not_close_other_city_entries() {
     let mut city = City::new(1841);
     city.day = 14;

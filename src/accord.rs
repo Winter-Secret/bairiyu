@@ -119,8 +119,9 @@ impl Accords {
                     _ => false,
                 },
                 Work::Personal(Task::Survey(i)) => side == 1 && i == promise.bank,
-                Work::Personal(Task::ServePorridge) => side == 3,
-                Work::Personal(Task::Brace(i)) => side == 4 && i == promise.bank && result == Kind::Good,
+                Work::Personal(Task::ServePorridge) | Work::FieldOrder(Task::ServePorridge) => side == 3,
+                Work::Personal(Task::Brace(i)) | Work::FieldOrder(Task::Brace(i)) =>
+                    side == 4 && i == promise.bank && result == Kind::Good,
                 _ => false,
             };
             if !delivered { continue; }

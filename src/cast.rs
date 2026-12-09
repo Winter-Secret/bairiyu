@@ -1,4 +1,4 @@
-//! 人物小传：来见府君的，都有名有姓，有所求。
+//! 人物小传：来见知县的，都有名有姓，有所求。
 
 pub struct Persona {
     /// 台词里用的名字，与 `Line::who` 一致。
@@ -27,8 +27,8 @@ const fn p(
 static CAST: &[Persona] = &[
     p("顾衡", "玩家 · 祥符知县", "官", "调县役、掌灾册、护城门。遇到大工和跨县赈济，还要请府、省和河务官员协办。", 7, ""),
     p("老杜", "河工 · 老埽工头", "河工", "在堤上熬了二十年，只问一句：料够不够，人齐不齐。", 0, "埽"),
-    p("师爷", "吏 · 幕中师爷", "吏", "替府君打算盘的人，话总往最坏处说。", 1, "钱粮"),
-    p("陆县丞", "县署 · 县丞", "吏", "和顾衡一同签字的人。查账时先找原领、实支和欠款三份凭据。", 1, "钱粮"),
+    p("师爷", "吏 · 幕中师爷", "吏", "替知县打算盘的人，话总往最坏处说。", 1, "钱粮"),
+    p("陆县丞", "知县佐官 · 经核钱粮", "官", "先把准支、实发和欠款分别核清，再把可付的款与待查的旧单呈给知县顾衡批示。", 1, "县丞"),
     p("叶嫂", "城南 · 帮工与养家人", "流民", "带两个孩子在城里做活。棚号和门牌都换过，她始终留着第一次领粮的收据。", 5, "灾册"),
     p("方医者", "市井 · 应诊的郎中", "民", "随棚问病，担心能走到药铺的人病得反倒较轻。", 3, "煮赈"),
     p("薛委员", "府署 · 奉委勘灾", "官", "核灾也核账。遇到名册和现场对不上，先请当地经手的人来回话。", 7, "勘灾"),
@@ -74,16 +74,17 @@ static UNKNOWN_CLERK: Persona = p("书吏", "吏 · 衙门书吏", "吏", "照�
 static UNKNOWN_OFFICIAL: Persona = p("差官", "官 · 上官差遣", "官", "奉差而来，问的是期限与数目。", 7, "考成");
 
 pub fn find(who: &str) -> &'static Persona {
+    let who = if who == "许三娘" { "船娘" } else { who };
     if let Some(hit) = CAST.iter().find(|p| p.who == who) {
         return hit;
     }
     match who {
-        "士绅" => &UNKNOWN_GENTRY,
-        "农户" | "里正" | "老农" => &UNKNOWN_FARMER,
-        "商贾" | "掌柜" => &UNKNOWN_MERCHANT,
+        "士绅" | "乡绅" => &UNKNOWN_GENTRY,
+        "农户" | "乡民" | "里正" => &UNKNOWN_FARMER,
+        "商贾" | "商人" | "掌柜" => &UNKNOWN_MERCHANT,
         "流民" | "为首者" | "为首流民" => &UNKNOWN_REFUGEE,
         "河工" | "老埽工" | "老河工" => &UNKNOWN_LABOR,
-        "官" => &UNKNOWN_OFFICIAL,
+        "官" | "差官" => &UNKNOWN_OFFICIAL,
         _ => &UNKNOWN_CLERK,
     }
 }
@@ -112,24 +113,42 @@ pub fn bust(persona: &Persona) -> String {
         "唐户书" => Some(("xiangfu", 6)),
         "赵五" => Some(("xiangfu", 7)),
         "马守义" => Some(("xiangfu", 8)),
-        "河工" => Some(("main", 0)),
+        "方医者" => Some(("county", 0)),
+        "薛委员" => Some(("county", 1)),
+        "何长铲" => Some(("county", 2)),
+        "郑门军" => Some(("county", 3)),
+        "范司事" => Some(("county", 4)),
+        "卞四" => Some(("county", 5)),
+        "净照" => Some(("county", 6)),
+        "守备" => Some(("county", 7)),
+        "探子" => Some(("county", 8)),
+        "使者" => Some(("civic", 0)),
+        "买米人" => Some(("civic", 1)),
+        "乡绅" => Some(("civic", 2)),
+        "乡民" => Some(("civic", 3)),
+        "商人" => Some(("civic", 4)),
+        "流民" => Some(("civic", 5)),
+        "书吏" => Some(("civic", 6)),
+        "差官" => Some(("civic", 7)),
+        "河工" => Some(("civic", 8)),
         "师爷" => Some(("main", 1)),
-        "王里正" | "乡民" => Some(("main", 4)),
-        "钱掌柜" | "商人" => Some(("main", 5)),
-        "沈敬之" | "乡绅" => Some(("main", 6)),
+        "王里正" => Some(("main", 4)),
+        "钱掌柜" => Some(("main", 5)),
+        "沈敬之" => Some(("main", 6)),
         "妇人" => Some(("main", 7)),
-        "兵卒" | "守备" => Some(("main", 8)),
+        "兵卒" => Some(("main", 8)),
         "御史" => Some(("support", 0)),
         "仓吏" => Some(("support", 1)),
-        "急脚" | "探子" => Some(("support", 2)),
+        "急脚" => Some(("support", 2)),
         "沈府管事" => Some(("support", 3)),
-        "周三" | "流民" | "买米人" => Some(("support", 4)),
+        "周三" => Some(("support", 4)),
         "裴婆婆" => Some(("west", 0)),
         "孙禾" => Some(("west", 1)),
+        "陆县丞" => Some(("lu", 0)),
         "老农" => Some(("support", 5)),
         "料商" => Some(("support", 6)),
-        "来使" | "使者" | "差官" => Some(("support", 7)),
-        "随行书吏" | "书吏" => Some(("support", 8)),
+        "来使" => Some(("support", 7)),
+        "随行书吏" => Some(("support", 8)),
         _ => None,
     };
     if let Some((set, slot)) = portrait {

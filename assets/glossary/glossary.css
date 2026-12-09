@@ -47,6 +47,7 @@
 .gloss-chip:hover, .gloss-chip:focus-visible { background: #39544b; }
 .gloss-event-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .gloss-event-head .gloss-chip { white-space: nowrap; }
+.county-heading [data-gloss-case]:not([hidden]) { margin-top: 6px; }
 #glossary-note {
   position: fixed;
   inset: auto;
@@ -63,7 +64,9 @@
 #glossary-note h3 { margin: 0; color: #d7ece2; font-size: 17px; }
 #glossary-note p { margin: 6px 0 11px; font-size: 14px; line-height: 1.55; }
 #glossary-note-context[hidden] { display: none; }
-#glossary-note > div { display: flex; gap: 7px; justify-content: flex-end; }
+#glossary-note > div { display: flex; flex-wrap: wrap; gap: 7px; justify-content: flex-end; }
+#glossary-note [data-gloss-evidence] { border-color: #b9caa8; color: #e8efce; }
+.county-finding .gloss-inline { color: #386348; }
 
 #glossary {
   --star-bg: #10191e;
@@ -131,6 +134,29 @@
   align-items: center;
   gap: 6px;
 }
+.gloss-route-group { display: grid; gap: 6px; }
+.gloss-case-paths > summary { width: fit-content; color: #c9dfcf; cursor: pointer; font: 13px var(--sans); }
+.gloss-case-paths[open] > .gloss-routes { margin-top: 6px; }
+.gloss-case-links { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 4px 9px; }
+.gloss-source > .gloss-evidence { margin-block: 5px 6px; }
+.gloss-section-name { color: var(--star-muted); font: 12px var(--sans); }
+.gloss-route-index { padding: 6px 0 0; border-top: 1px solid var(--star-line); }
+.gloss-evidence > .gloss-proof {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px;
+  padding: 7px 8px;
+  border: 1px solid #88a59766;
+  border-radius: 3px;
+  background: #243a34;
+  color: #e1ebd8;
+  text-align: left;
+  cursor: pointer;
+}
+.gloss-proof:hover { background: #365147; }
+.gloss-proof > strong { color: #cadcb8; font: 12px/1.5 var(--sans); }
+.gloss-proof > span { font-size: 12px; line-height: 1.5; }
 .gloss-routes .gloss-route {
   min-height: 34px;
   padding: 5px 10px;
@@ -262,6 +288,7 @@
   box-shadow: 0 0 5px color-mix(in srgb, var(--term-color) 45%, transparent);
 }
 .gloss-node.is-unseen .gloss-label { opacity: .35; }
+.gloss-map.is-route .gloss-node.is-unseen .gloss-label { opacity: 1; color: #bed1c9; }
 .gloss-node.is-encountered .gloss-orb {
   outline: 1px solid var(--term-color);
   outline-offset: 3px;

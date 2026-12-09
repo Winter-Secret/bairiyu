@@ -203,7 +203,9 @@ impl Story {
         let Some(order) = case.options.get(index) else { return Some("此差已改"); };
         let Status::Open { due } = self.state(case) else { return Some("此件已交办或归卷"); };
         if index == 0 && !self.examined(case) { Some("先查看现场凭证") }
-        else if watch.busy(order.lane) { Some("这班正在办别的差") }
+        else if watch.busy(order.lane) {
+            Some(if order.lane == Lane::Magistrate { "你正在亲办另一件事" } else { "这班正在办别的差" })
+        }
         else if watch.time + self.duration(case, order) > due { Some("来不及在限内办完") }
         else if case.id == 5 && index == 0 && city.bundles == 0 { Some("险段先要一垛秸料") }
         else if city.silver < f64::from(self.silver(case, order)) { Some("库银不足") }
@@ -228,10 +230,14 @@ impl Story {
         let order = case.options[index];
         if case.id == 5 && index == 0 { city.bundles -= 1; }
         city.apply(&Delta { silver: -f64::from(self.silver(case, &order)), grain: -f64::from(order.grain), labor: -f64::from(order.crew), ..Delta::ZERO });
-        watch.issue(order.lane, self.duration(case, &order), Work::CountyCase(case.id, index));
+        let hours = self.duration(case, &order);
+        watch.issue(order.lane, hours, Work::CountyCase(case.id, index));
         self.status[case.id - 1] = Status::Working(index);
         self.selected = None;
-        Ok(Msg::new(Kind::Info, format!("{}领差 · {}。待实办回报。", order.lane.word(), order.label)))
+        let note = if order.lane == Lane::Magistrate {
+            format!("你着手办理「{}」，约 {hours} 小时办完。", order.label)
+        } else { format!("{}领差 · {}。待实办回报。", order.lane.word(), order.label) };
+        Ok(Msg::new(Kind::Info, note))
     }
 
     pub fn finish(&mut self, id: usize, index: usize, city: &mut City, same_day: bool) -> Msg {

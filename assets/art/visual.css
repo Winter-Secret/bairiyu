@@ -171,14 +171,16 @@
 .county-heading { border-bottom-color: #9e8b63; }
 .county-scene { min-height: 188px; }
 .county-person > .bust { width: clamp(58px,12vw,108px); height: clamp(58px,12vw,108px); border-color: #dfc389; }
-.stake-plate { display: block; position: relative; aspect-ratio: 3.85; min-height: 110px; padding: 0; background: linear-gradient(0deg,#1d2b247a,transparent 45%),url("./broken-stakes.webp") center 44% / cover; }
-.stake-plate button { position: absolute; left: 38%; top: 59%; transform: translate(-50%,-50%); border-radius: 50%; width: 29px; height: 29px; background: #202c22a8; border: 1px solid #f0daa4; }
-.stake-plate button:nth-of-type(2) { left: 49.5%; top: 56%; }
-.stake-plate button:nth-of-type(3) { left: 60%; top: 55%; }
-.stake-plate button::before, .stake-plate button:last-of-type::before { height: 7px; width: 7px; border-radius: 50%; border: 0; background: #f7e1a8; box-shadow: 0 0 7px #e1be67; }
+.stake-plate { position: relative; margin: 5px 0; overflow: hidden; border: 1px solid #8c7b55; border-radius: 3px; }
+.stake-plate > img { display: block; width: 100%; height: auto; }
+.stake-plate button {
+  position: absolute; left: var(--stake-x); top: var(--stake-y); transform: translate(-50%,-50%);
+  display: grid; place-items: center; cursor: pointer; padding: 0;
+  border-radius: 50%; width: 29px; height: 29px; background: #202c22a8; border: 1px solid #f0daa4;
+}
+.stake-plate button::before { content: ""; height: 7px; width: 7px; border-radius: 50%; background: #f7e1a8; box-shadow: 0 0 7px #e1be67; }
 .stake-plate button:hover { background: #9c8048; }
-.stake-plate :is(.old-bank,.new-edge) { position: absolute; bottom: 6px; left: 8px; color: #fff0ca; background: #242b23de; padding: 3px 6px; text-shadow: 0 1px 3px #29271c; }
-.stake-plate .new-edge { left: auto; right: 8px; }
+.stake-plate figcaption { position: absolute; bottom: 6px; left: 8px; color: #fff0ca; background: #242b23ee; padding: 4px 6px; font-size: 12px; }
 #cast-pop .cast-art:has(.painted-portrait[data-portrait-set=xiangfu]) { aspect-ratio: 1; height: auto; }
 #cast-pop .sheet { border-color: #b7aa80; box-shadow: 0 20px 65px #080c08ad; }
 
@@ -190,11 +192,6 @@
 .is-nearby .gloss-node.is-unseen .gloss-label { opacity: .74; }
 #atlas .atlas-chronology { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 0 9px; }
 #atlas .atlas-phase-note { margin: 0 0 9px; padding-left: 8px; border-left: 2px solid #d2b47f; color: #eee0bb; font-size: 13px; line-height: 1.45; }
-.atlas-flood-line { position: absolute; left: 33.55%; top: 33.12%; width: 9%; height: 4px; border-radius: 4px; z-index: 1; color: #eab875; background: repeating-linear-gradient(90deg,currentColor 0 12px,#e7c89932 12px 17px); background-size: 17px 100%; transform-origin: 0 50%; transform: rotate(37deg); box-shadow: 0 1px 4px #292e24; animation: atlas-flood-motion 1s linear infinite; pointer-events: none; }
-.atlas-flood-line::after { content: ''; position: absolute; right: -2px; top: -3px; border: 5px solid transparent; border-right: 0; border-left: 8px solid currentColor; }
-.atlas-plate[data-flood-stage=diversion] .atlas-flood-line { width: 22%; transform: rotate(-24deg); color: #87c2b5; }
-.atlas-plate[data-flood-stage=corner] .atlas-flood-line { width: 23%; transform: rotate(24deg); color: #ee876e; }
-@keyframes atlas-flood-motion { to { background-position: 17px 0; } }
 
 @media(max-width: 1040px) {
   #main { grid-template-columns: minmax(0, 190px) minmax(0, 1fr) minmax(0, 212px); }
@@ -225,7 +222,6 @@
 }
 @media(max-height: 790px) {
   .county-scene { min-height: 148px; padding-top: 12px; }
-  .stake-plate { max-height: 150px; }
   .county-heading { padding-block: 9px; }
   .gate-head { margin-bottom: 10px; }
   .gate-orders > .decision-brief { font-size: 12px; line-height: 1.5; }
@@ -245,5 +241,4 @@
 }
 @media(prefers-reduced-motion:reduce) {
   .gate-art,.gate-lamps,.gate-rain,.gate-people,.gate-doorboards,.gate-cut { animation: none; transition: none; }
-  .atlas-flood-line { animation: none; }
 }

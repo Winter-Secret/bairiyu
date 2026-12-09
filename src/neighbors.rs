@@ -5,6 +5,7 @@
 //! 朝誉也不凭空涨落：本县账目之外，每十日按三县评语合计一次。
 
 use crate::game::{Bulletin, City, Delta, Kind, Msg, DAYS};
+use crate::neighbor_cases;
 use crate::watch::{Lane, Watch, Work};
 
 pub const COUNT: usize = 3;
@@ -61,6 +62,7 @@ pub struct Neighbor {
     /// 被半应过几回。对方记着账。
     pub short: u32,
     pub promise: Option<Promise>,
+    pub cooperated: bool,
 }
 
 pub struct Neighbors {
@@ -68,6 +70,8 @@ pub struct Neighbors {
     /// 下一次抚台考语的日子：十日一结。
     pub exam_day: u32,
     pub exams: u32,
+    pub historical: bool,
+    pub heard: u8,
 }
 
 impl Neighbors {
@@ -85,6 +89,7 @@ impl Neighbors {
                     times: 0,
                     short: 0,
                     promise: None,
+                    cooperated: false,
                 },
                 Neighbor {
                     name: "封丘",
@@ -97,6 +102,7 @@ impl Neighbors {
                     times: 0,
                     short: 0,
                     promise: None,
+                    cooperated: false,
                 },
                 Neighbor {
                     name: "中牟",
@@ -109,10 +115,25 @@ impl Neighbors {
                     times: 0,
                     short: 0,
                     promise: None,
+                    cooperated: false,
                 },
             ],
             exam_day: 10,
             exams: 0,
+            historical: false,
+            heard: 0,
+        }
+    }
+
+    pub fn enable_historical(&mut self) {
+        self.historical = true;
+        for (n, (place, office)) in self.list.iter_mut().zip([
+            ("东邻 · 下游报灾", "陈留县署"), ("北邻 · 河厅会防", "封丘县署"),
+            ("西邻 · 疏水与接应", "中牟县署"),
+        ]) {
+            n.seat = place;
+            n.officer = office;
+            n.last = "尚无本汛往来。";
         }
     }
 
@@ -291,12 +312,38 @@ fn costs(kind: AskKind, half: bool) -> (f64, f64, f64, u8) {
 }
 
 #[derive(Clone, Copy)]
-pub struct Aid { pub county: usize, pub kind: AskKind, pub half: bool }
+pub struct Aid {
+    pub county: usize,
+    pub kind: AskKind,
+    pub half: bool,
+    pub historical: bool,
+    pub known_route: bool,
+}
 
 impl Aid {
-    pub fn labor(self) -> f64 { costs(self.kind, self.half).2 }
+    pub fn new(city: &City, county: usize, kind: AskKind, half: bool) -> Self {
+        let historical = city.neighbors.historical;
+        let known_route = historical && kind == AskKind::Boat && !half
+            && city.neighbors.list[county].cooperated;
+        Self { county, kind, half, historical, known_route }
+    }
+
+    fn costs(self) -> (f64, f64, f64, u8) {
+        self.choice().map_or_else(|| costs(self.kind, self.half), |choice|
+            (choice.silver.into(), choice.grain.into(), choice.crew.into(), choice.bundles))
+    }
+
+    fn choice(self) -> Option<&'static neighbor_cases::Choice> {
+        if self.historical { neighbor_cases::choice(self.kind, self.half) } else { None }
+    }
+
+    pub fn labor(self) -> f64 { self.costs().2 }
 
     pub fn work(self) -> Option<(Lane, u32, &'static str)> {
+        if let Some(choice) = self.choice() {
+            let hours = if self.known_route { choice.hours - 2 } else { choice.hours };
+            return Some((choice.lane, hours, choice.label));
+        }
         use Lane::{Boat, Office};
         match self.kind {
             AskKind::Boat => Some((Boat, if self.half { 4 } else { 6 }, "赴陈留修索")),
@@ -311,8 +358,8 @@ impl Aid {
 
 pub fn lack(city: &City, watch: &Watch, i: usize, half: bool) -> Option<&'static str> {
     let kind = city.neighbors.list[i].ask?.kind;
-    let (s, g, l, b) = costs(kind, half);
-    let aid = Aid { county: i, kind, half };
+    let aid = Aid::new(city, i, kind, half);
+    let (s, g, l, b) = aid.costs();
     if let Some((lane, hours, _)) = aid.work() {
         if watch.busy(lane) { return Some(if lane == Lane::Boat { "渡船另有差务" } else { "差房另有差务" }); }
         if watch.time + hours > DAYS * 24 { return Some("交接前来不及办完"); }
@@ -328,8 +375,8 @@ pub fn send(city: &mut City, watch: &mut Watch, i: usize, half: bool) -> Result<
     let Some(ask) = city.neighbors.list[i].ask else { return Err("此时没有来信") };
     if ask.kind == AskKind::Complaint { return Err("这是一封责问，得先答话"); }
     if let Some(why) = lack(city, watch, i, half) { return Err(why); }
-    let aid = Aid { county: i, kind: ask.kind, half };
-    let (silver, grain, labor, bundles) = costs(ask.kind, half);
+    let aid = Aid::new(city, i, ask.kind, half);
+    let (silver, grain, labor, bundles) = aid.costs();
     city.apply(&Delta { silver: -silver, grain: -grain, labor: -labor, ..Delta::ZERO });
     city.bundles -= bundles;
     let neighbor = &mut city.neighbors.list[i];
@@ -345,7 +392,8 @@ pub fn send(city: &mut City, watch: &mut Watch, i: usize, half: bool) -> Result<
 }
 
 pub fn finish(city: &mut City, aid: Aid) -> Msg {
-    let Aid { county: i, kind, half } = aid;
+    if let Some(choice) = aid.choice() { return neighbor_cases::finish(city, aid, choice); }
+    let Aid { county: i, kind, half, .. } = aid;
     let day = city.day;
     let (rel, court, reply) = if half { match kind {
         AskKind::Water => (3.0, 1.0, "只抄了头一日的水报，快马先走。陈留在回文里写：聊胜于无。"),
@@ -426,6 +474,18 @@ pub fn admit(city: &mut City, i: usize) -> Msg {
 
 pub fn refuse(city: &mut City, i: usize, expired: bool) -> Msg {
     let ask = city.neighbors.list[i].ask;
+    if city.neighbors.historical {
+        let n = &mut city.neighbors.list[i];
+        if n.ask.take().is_none() { return Msg::new(Kind::Info, "此事已了。"); }
+        n.next = city.day + 6;
+        let (friction, words) = if expired {
+            (5.0, "限期内没有覆函。对方先按本县能筹到的人、船和粮行事。")
+        } else { (2.0, "已说明本县腾不开。对方收函，另从府里和附近各地筹措。") };
+        n.relation = (n.relation - friction).max(0.0);
+        if expired { city.court = (city.court - 1.0).max(0.0); }
+        n.last = words;
+        return Msg::new(Kind::Warn, words);
+    }
     let (pen, court, text) = match ask.map(|a| a.kind) {
         Some(AskKind::Water) => (5.0, -1.0, if expired {
             "陈留的信等到夜里，没等到回音。韩令把送信的差役叫了回去。"
@@ -491,9 +551,43 @@ fn bulletin_for(kind: AskKind) -> Bulletin {
     }
 }
 
+fn open_case(city: &mut City, county: usize, day: u32, kind: AskKind) -> Msg {
+    let case = neighbor_cases::get(kind).expect("interactive neighbor case");
+    neighbor_cases::mark_heard(city, kind);
+    let n = &mut city.neighbors.list[county];
+    n.times += 1;
+    n.ask = Some(Ask { kind, due: day + case.days });
+    Msg::new(Kind::Warn, format!("{} · {}。{}", n.name, case.title, case.notice))
+        .bulletin(bulletin_for(kind), "邻封来函")
+}
+
+pub fn requestable(city: &City, county: usize) -> bool {
+    city.neighbors.historical && neighbor_cases::trigger(city, county, city.day, true).is_some()
+}
+
+pub fn initiate(city: &mut City, county: usize) -> Option<Msg> {
+    if !city.neighbors.historical || county >= COUNT { return None; }
+    let kind = neighbor_cases::trigger(city, county, city.day, true)?;
+    Some(open_case(city, county, city.day, kind))
+}
+
 /// 子正一结：回礼、新信、过期、抚台考语，都在这时落地。
 pub fn tick_at(city: &mut City, day: u32, receive_new: bool) -> Vec<Msg> {
     let mut notes = Vec::new();
+    if city.neighbors.historical {
+        for county in 0..COUNT {
+            if let Some(ask) = city.neighbors.list[county].ask {
+                if day >= ask.due {
+                    notes.push(refuse(city, county, true).bulletin(bulletin_for(ask.kind), "邻封逾期"));
+                }
+            } else if receive_new {
+                if let Some(kind) = neighbor_cases::trigger(city, county, day, false) {
+                    notes.push(open_case(city, county, day, kind));
+                }
+            }
+        }
+        return notes;
+    }
     for i in 0..COUNT {
         // 先收回礼：答应过的事，对方迟些也会办。
         if let Some(p) = city.neighbors.list[i].promise {

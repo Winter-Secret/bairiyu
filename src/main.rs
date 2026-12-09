@@ -1,6 +1,7 @@
 //! 百日水灾：黄河城主的百日汛情。
 
 mod accord;
+mod accounts;
 mod archives;
 mod cast;
 mod county_ui;
@@ -9,6 +10,7 @@ mod folio;
 mod game;
 mod gate;
 mod magistrate;
+mod neighbor_cases;
 mod neighbors;
 mod petitions;
 mod progress;
@@ -27,11 +29,13 @@ use wasm_bindgen::JsCast;
 use web_sys::HtmlCanvasElement;
 
 use accord::{Accords, SIDES};
+use accounts::{Accounts, Funds, Posting};
 use events::EventDef;
 use game::{City, Kind, Msg};
 use magistrate::{Desk, Task};
 use scene::{Scene, Uniforms};
 use story::{Status, Story};
+use ui::DeskIntro;
 use watch::{Lane, Watch, Work};
 
 #[wasm_bindgen(module = "/assets/art/atmosphere.js")]
@@ -61,16 +65,6 @@ struct Lead {
     store: bool,
 }
 
-/// 头七日每一件的完成话：说的是它往后在什么时候救命，不是再讲一遍规矩。
-const LEAD_TIPS: [(&str, &str); 7] = [
-    ("lead-dike", "师爷：这一段护住了。堤只撑到这一峰——往后九十多天，粮、人、船、疫一样要跟上。左边「到任头七日」，我一件件列着。"),
-    ("lead-count", "师爷：仓里数已清。点仓不只是看个数：不点仓，往高仓抬粮的文书都不能落印。"),
-    ("lead-shelter", "师爷：问过棚户了。往后添一锅粥、分棚错队，都从这里起手；粥换的是民心，不是纸上的数。"),
-    ("lead-council", "师爷：五方议事看过了。粮食、人手、船脚、秸料都在他们手里，县里拿什么换，得当面谈。"),
-    ("lead-report", "师爷：塘报买回来了。上游水头和三日雨情早到一封，巡堤、堵口、调船才排得开。"),
-    ("lead-store", "师爷：三百石进了高仓。主仓一淹，这一笔是单独留着的救命粮。"),
-    ("lead-accord", "师爷：头一纸约立下了。对方先垫了东西，县里就得在期限内办成那件差事；办不成，是记旧怨的。"),
-];
 
 struct App {
     canvas: HtmlCanvasElement,
@@ -83,6 +77,7 @@ struct App {
     seed: u32,
     log: Vec<(u32, Msg)>,
     receipts: Vec<folio::Receipt>,
+    accounts: Accounts,
     latest_receipt: Option<usize>,
     journal: Option<progress::Journal>,
     saved_raw: Option<String>,
@@ -92,6 +87,7 @@ struct App {
     pending: Option<&'static EventDef>,
     phase: Phase,
     draft: Option<ui::Draft>,
+    verification_draft: Option<ui::Draft>,
     council: Option<usize>,
     neighbors_open: bool,
     dirty: bool,
@@ -104,6 +100,8 @@ struct App {
     ev_at: f64,
     watch: Watch,
     desk: Desk,
+    desk_intro: DeskIntro,
+    field_first: bool,
     lead: Lead,
     accords: Accords,
     story: Story,
@@ -189,7 +187,7 @@ impl App {
             self.dirty = false;
             ui::render(
                 &self.city, &self.watch, &self.log, self.phase == Phase::Plan, self.scene_to as u8,
-                self.draft, self.running, &self.accords, self.council, self.neighbors_open,
+                self.draft, self.running, &self.accords, self.council, self.neighbors_open, &self.desk,
             );
             ui::render_personal(
                 &self.desk, &self.city, &self.watch, self.scene_to as u8,
@@ -200,11 +198,21 @@ impl App {
             );
             let mut lead = [false; ui::LEAD_LEN];
             for (i, flag) in lead.iter_mut().enumerate() { *flag = self.lead_done(i); }
-            ui::lead(&lead, &self.watch, self.city.day);
+            ui::lead(&lead, &self.watch, &self.city, &self.desk);
+            ui::render_accounts(&self.city, &self.desk, &self.accounts);
             let guiding = self.phase == Phase::Plan && self.draft.is_none()
                 && self.council.is_none() && !self.neighbors_open;
-            ui::field_guide(&self.city, &self.watch, &self.story, guiding, self.scene_to as u8,
-                self.tips.contains(&"first-case-receipt"), self.gate_ready);
+            let can_review = guiding && self.strategy_ready();
+            ui::show("strategy-launch", can_review);
+            ui::desk_intro_layout(self.desk_intro);
+            if !ui::arrival_guide(&self.watch, &self.story, guiding && self.guides_first_case(), self.field_first) {
+                if !guiding || !ui::desk_intro_note(self.desk_intro) {
+                    let has_cue = ui::field_guide(&self.city, &self.watch, &self.desk, &self.receipts, guiding, self.scene_to as u8, self.gate_ready);
+                    if !has_cue && can_review && self.tips.contains(&"first-case-receipt") && self.city.day <= 3 {
+                        ui::strategy_prompt();
+                    }
+                }
+            }
             ui::render_gate_prep(&self.city, &self.watch, self.gate_ready, self.phase == Phase::Plan);
             county_ui::render(&self.story, &self.watch, self.scene_to as u8, self.phase == Phase::Plan);
             if let Some(op) = &self.gate {
@@ -218,13 +226,24 @@ impl App {
     }
 
     fn say(&mut self, m: Msg) {
-        if let Some(receipt) = folio::Receipt::bulletin(&m, self.watch.time) {
-            self.file(receipt);
+        if m.bulletin.is_some_and(|(_, title)| title == "两方联呈") {
+            self.running = false;
+        }
+        let receipt = folio::Receipt::bulletin(&m, self.watch.time).map(|receipt| self.file(receipt));
+        if let Some(posting) = m.posting {
+            self.accounts.record(self.watch.time, posting, &m.text, receipt);
         }
         self.log.push((self.watch.time, m));
         if self.log.len() > 80 {
             self.log.remove(0);
         }
+    }
+
+    fn funds(&self) -> Funds { Funds::take(&self.city, self.desk.reserve) }
+
+    fn account_change(&mut self, title: &'static str, before: Funds, note: &str, receipt: Option<usize>) {
+        let funds = before.change(self.funds());
+        self.accounts.record(self.watch.time, Posting { title, funds, unusual: false }, note, receipt);
     }
 
     fn file(&mut self, receipt: folio::Receipt) -> usize {
@@ -273,8 +292,16 @@ impl App {
                 let mut changes = before.changes(&self.city);
                 let difference = (self.city.neighbors.list[i].relation - relation).round();
                 if difference != 0.0 { changes.push(("邻县关系", format!("{difference:+.0} 点"))); }
-                let plate = folio::neighbor(ask.kind);
-                let mut receipt = folio::neighbor_receipt(i, plate, self.watch.time, decision, &m, changes);
+                let historical = self.city.neighbors.historical;
+                let plate = if historical { folio::river_neighbor(ask.kind) } else { folio::neighbor(ask.kind) };
+                let choice = if historical {
+                    match decision {
+                        "全应" | "半应" => neighbor_cases::choice(ask.kind, decision == "半应").map_or(decision, |option| option.label),
+                        _ => "说明难以抽调",
+                    }
+                } else { decision };
+                let mut receipt = folio::neighbor_receipt(i, plate, self.watch.time, choice, &m, changes);
+                if historical { receipt.title = plate.1; }
                 if lane.is_some() { receipt.status = "在途"; }
                 let index = self.file(receipt);
                 if let Some(lane) = lane { self.watch.link_receipt(lane, index); }
@@ -297,25 +324,14 @@ impl App {
         ui::set_place(id);
     }
 
-    fn maybe_tutorial(&mut self) {
-        if self.tut.is_some() || tut_seen() {
-            return;
-        }
-        self.tut = Some(0);
-        ui::tutorial(0);
-    }
-
-    fn end_tutorial(&mut self) {
-        self.tut = None;
-        if !self.replaying { tut_mark(); }
-        ui::hide_tutorial();
-    }
 
     fn reset_run(&mut self, seed: Option<u32>) {
         self.seed = seed.unwrap_or_else(|| self.seed.wrapping_mul(1664525).wrapping_add(1013904223));
         self.city = City::new(self.seed);
         self.watch = Watch::new();
         self.desk = Desk::default();
+        self.desk_intro = DeskIntro::Legacy;
+        self.field_first = false;
         self.lead = Lead::default();
         self.running = false;
         self.pace = 0.0;
@@ -324,6 +340,8 @@ impl App {
         self.vis_oar = 0.0;
         self.log.clear();
         self.receipts.clear();
+        self.accounts = Accounts::default();
+        ui::close_accounts();
         self.latest_receipt = None;
         self.journal = None;
         self.written_entries = None;
@@ -338,6 +356,7 @@ impl App {
         self.cast_seen.clear();
         self.tips.clear();
         self.draft = None;
+        self.verification_draft = None;
         self.council = None;
         self.neighbors_open = false;
         self.accords = Accords::default();
@@ -355,23 +374,30 @@ impl App {
         self.tut = None;
         self.dirty = true;
         ui::hide_veil();
-        ui::hide_tutorial();
         ui::hide_event();
         county_ui::close();
         ui::show_gate(false);
         ui::set_place(0);
     }
 
-    fn start_run(&mut self, seed: Option<u32>) {
+    fn start_run(&mut self, seed: Option<u32>, historical_neighbors: bool, progressive_desk: bool, field_first: bool) {
         self.reset_run(seed);
+        self.field_first = field_first;
+        if progressive_desk { self.desk_intro = DeskIntro::Handoff; }
+        if historical_neighbors { self.city.neighbors.enable_historical(); }
         self.county_reports();
-        if let Some(ev) = events::scripted(1) { self.present(ev); }
-        if !self.replaying { self.maybe_tutorial(); }
+        if field_first {
+            // 新局直接在县署接报。旧开场留给按原指令复演的存档。
+            self.fired.push("opening");
+            self.enter_scene(1);
+            self.scene_from = self.scene_to;
+            self.scene_t = 1.0;
+        } else if let Some(ev) = events::scripted(1) { self.present(ev); }
     }
 
     fn begin_campaign(&mut self) {
         self.saved_raw = saved_campaign();
-        self.start_run(None);
+        self.start_run(None, true, true, true);
         self.journal = Some(progress::Journal::new(self.seed));
         self.save_campaign();
     }
@@ -449,6 +475,21 @@ impl App {
         self.open_gate(true);
     }
 
+    fn start_neighbor_demo(&mut self) {
+        const DAY: u32 = 6;
+        self.reset_run(Some(1841));
+        self.city.neighbors.enable_historical();
+        self.city.day = DAY;
+        self.city.begin_day();
+        self.city.flood = 1.6;
+        self.city.fresh_report();
+        self.watch.time = (DAY - 1) * 24 + watch::START_HOUR;
+        self.phase = Phase::Plan;
+        self.neighbors_open = true;
+        for note in neighbors::tick_at(&mut self.city, DAY, true) { self.say(note); }
+        self.dirty = true;
+    }
+
     fn open_gate(&mut self, trial: bool) {
         self.gate = Some(gate::Operation::new(trial, self.gate_ready));
         self.phase = Phase::Gate;
@@ -462,6 +503,7 @@ impl App {
     }
 
     fn present(&mut self, ev: &'static EventDef) {
+        if ev.id != "opening" && self.desk_intro.next().is_some() { self.desk_intro = DeskIntro::Full; }
         self.council = None;
         self.neighbors_open = false;
         self.fired.push(ev.id);
@@ -513,6 +555,28 @@ impl App {
         self.dirty = true;
     }
 
+    fn dispatch_field(&mut self, task: Task) {
+        let Some(lane) = watch::field_lane(task) else { return; };
+        if let Some(reason) = self.watch.field_lack(task, &self.city, &self.desk) {
+            self.say(Msg::new(Kind::Warn, reason));
+            self.dirty = true;
+            return;
+        }
+        let before = folio::Snapshot::take(&self.city);
+        if let Err(reason) = self.desk.begin(task, &mut self.city) {
+            self.say(Msg::new(Kind::Warn, reason));
+            self.dirty = true;
+            return;
+        }
+        self.city.ap -= 1;
+        self.watch.issue(lane, task.hours(), Work::FieldOrder(task));
+        let note = format!("{}领差：{}。约{}小时回报。", lane.word(), task.field_subject(), task.hours());
+        let index = self.file(field_receipt(task, self.watch.time, "已交办", &note, before.changes(&self.city)));
+        self.watch.link_receipt(lane, index);
+        self.say(Msg::new(Kind::Info, note));
+        self.dirty = true;
+    }
+
     fn attend(&mut self, task: Task, now: f64) {
         if self.phase != Phase::Plan || self.draft.is_some() || self.council.is_some() || self.neighbors_open
             || task.place() != self.scene_to as u8 || self.watch.busy(Lane::Magistrate) {
@@ -523,10 +587,9 @@ impl App {
             self.dirty = true;
             return;
         }
-        let bank = task.bank().map_or("", |i| game::SEC_NAMES[i]);
         self.watch.issue(Lane::Magistrate, task.hours(), Work::Personal(task));
         self.say(Msg::new(Kind::Info,
-            format!("知县亲办：{}{}，约{}小时见分晓。", task.name(), bank, task.hours())));
+            format!("你去办「{}」，约 {} 小时办完。", task.field_subject(), task.hours())));
         self.manual_scene = Some(task.place());
         self.running = true;
         self.pace = now + 850.0;
@@ -556,6 +619,7 @@ impl App {
         if let Some(journal) = &mut self.journal { journal.entries.push(progress::Entry::Hour); }
         let ready = self.watch.tick();
         let hour = self.watch.hour();
+        let mut return_to_draft = None;
         if !gate_active && self.manual_scene.is_none() {
             // 城主的这一天：夜坐衙、晨巡堤、午升堂、暮入市、夜守堤。
             let want = match hour {
@@ -597,10 +661,13 @@ impl App {
         for job in ready {
             if job.lane == Lane::Boat { self.vis_boat = 1.0; }
             let before = folio::Snapshot::take(&self.city);
+            let before_funds = self.funds();
             let same_day = job.start / 24 == self.watch.time / 24;
             let old_relation = if let Work::NeighborAid(aid) = job.work {
                 self.city.neighbors.list[aid.county].relation
             } else { 0.0 };
+            let old_flood = self.city.flood;
+            let old_north = self.city.sections[1];
             let msg = match job.work {
                 Work::Order(ticket) => self.city.finish_order(ticket),
                 Work::Gate(trip) => self.gate.as_mut().expect("船班属于南门抢险").land(trip, &mut self.city),
@@ -611,7 +678,7 @@ impl App {
                 Work::StoryOrder(id, _, i) => events::complete_reserved(&mut self.city, events::get(id), i),
                 Work::NeighborAid(aid) => neighbors::finish(&mut self.city, aid),
                 Work::Mouth(stage,count,_) => self.city.finish_mouth(stage,count),
-                Work::Personal(task) => self.desk.finish(task, &mut self.city, self.watch.time),
+                Work::Personal(task) | Work::FieldOrder(task) => self.desk.finish(task, &mut self.city, self.watch.time),
                 Work::CountyCase(id, index) => self.story.finish(id, index, &mut self.city, same_day),
             };
             if !same_day || matches!(job.work, Work::NeighborAid(_) | Work::StoryOrder(_, _, _)) {
@@ -621,11 +688,25 @@ impl App {
             match job.work {
                 Work::Order(ticket) if ticket.def.id == "dike" => self.lead.dike = true,
                 Work::Order(ticket) if ticket.def.id == "report" => self.lead.report = true,
-                Work::Personal(Task::StoreGrain) if matches!(outcome, Kind::Good) => self.lead.store = true,
+                Work::Order(ticket) if ticket.def.id == "inspect" && outcome == Kind::Good => {
+                    self.desk.last_patrol = Some(self.watch.time);
+                }
+                Work::Personal(Task::StoreGrain) | Work::FieldOrder(Task::StoreGrain)
+                    if matches!(outcome, Kind::Good) => self.lead.store = true,
                 _ => {}
             }
-            if let Work::Personal(task) = job.work { self.story.note_personal(task, outcome); }
+            if let Work::Personal(task) = job.work {
+                self.story.note_personal(task, outcome);
+                if task.is_observation() {
+                    return_to_draft = self.verification_draft.take().filter(|_| task.place() == self.scene_to as u8);
+                }
+            }
             match job.work {
+                Work::FieldOrder(task) => {
+                    let status = if matches!(outcome, Kind::Warn | Kind::Bad) { "未成" } else { "已办结" };
+                    let receipt = field_receipt(task, self.watch.time, status, &msg.text, before.changes(&self.city));
+                    self.conclude_receipt(receipt, job.receipt);
+                }
                 Work::StoryOrder(id, _, index) => {
                     let status = if matches!(outcome, Kind::Warn | Kind::Bad) { "未成" } else { "已办结" };
                     self.conclude_receipt(folio::Receipt::event(events::get(id), self.watch.time, index,
@@ -635,8 +716,21 @@ impl App {
                     let mut changes = before.changes(&self.city);
                     let relation = (self.city.neighbors.list[aid.county].relation - old_relation).round();
                     if relation != 0.0 { changes.push(("邻县关系", format!("{relation:+.0} 点"))); }
-                    let decision = if aid.half { "半应" } else { "全应" };
-                    let receipt = folio::neighbor_receipt(aid.county, folio::neighbor(aid.kind), self.watch.time, decision, &msg, changes);
+                    if aid.historical {
+                        for (label, delta) in [
+                            ("城中积水", self.city.flood - old_flood),
+                            ("北堤浸透", self.city.sections[1].wet - old_north.wet),
+                            ("北堤隐患", (self.city.sections[1].hazard - old_north.hazard) * 100.0),
+                        ] {
+                            if delta.abs() >= 0.01 { changes.push((label, format!("{delta:+.2}"))); }
+                        }
+                    }
+                    let fallback = if aid.half { "半应" } else { "全应" };
+                    let (plate, decision) = if aid.historical {
+                        (folio::river_neighbor(aid.kind), neighbor_cases::choice(aid.kind, aid.half).map_or(fallback, |option| option.label))
+                    } else { (folio::neighbor(aid.kind), fallback) };
+                    let mut receipt = folio::neighbor_receipt(aid.county, plate, self.watch.time, decision, &msg, changes);
+                    if aid.historical { receipt.title = plate.1; }
                     self.conclude_receipt(receipt, job.receipt);
                 }
                 Work::CountyCase(id, index) => {
@@ -658,6 +752,7 @@ impl App {
                 }
                 _ => {}
             }
+            self.account_change(job.name(), before_funds, &msg.text, job.receipt);
             self.say(msg);
             if let Some(receipt) = self.accords.completed(&mut self.city, job.work, outcome) {
                 self.say(receipt);
@@ -731,8 +826,15 @@ impl App {
                 }
             }
         }
-        self.lead_notes();
+        // 真有急件时，保留所有相关入口，即使交接还没讲完。
+        if self.desk_intro.next().is_some() && (self.city.day >= 3 || self.city.breach > 0
+            || self.city.bank_clearance(self.city.critical_bank()) < 0.4 || self.city.neighbors.pending() > 0) {
+            self.desk_intro = DeskIntro::Full;
+        }
         if self.coach() { news = true; }
+        if self.phase == Phase::Plan && return_to_draft.is_some() {
+            self.draft = return_to_draft;
+        }
         self.dirty = true;
         news
     }
@@ -766,28 +868,31 @@ impl App {
         }
     }
 
-    /// 办成一件，师爷只补一句「它后面什么时候用得上」，不拦时间。
-    fn lead_notes(&mut self) {
-        if self.phase != Phase::Plan || self.tut.is_some() { return; }
-        for (i, &(id, text)) in LEAD_TIPS.iter().enumerate() {
-            if self.lead_done(i) && !self.tips.contains(&id) {
-                self.tips.push(id);
-                self.say(Msg::new(Kind::Info, text));
-                self.dirty = true;
-            }
-        }
+    fn guides_first_case(&self) -> bool {
+        matches!(self.desk_intro, DeskIntro::Legacy | DeskIntro::Handoff)
+            && self.city.day <= 3 && self.city.breach == 0
+            && !self.tips.contains(&"first-case-receipt")
+            && !self.tips.contains(&"arrival-skipped")
+            && story::find(1).is_some_and(|case| matches!(self.story.state(case),
+                Status::Open { .. } | Status::Working(_) | Status::Done(_)))
     }
+
+    fn strategy_ready(&self) -> bool {
+        self.field_first && self.city.strategy == 0 && matches!(self.desk_intro, DeskIntro::Market | DeskIntro::Full)
+    }
+
 
     /// 只在第一次撞见时提一句，把孤立的数值说成可办的事。
     fn coach(&mut self) -> bool {
-        if self.phase != Phase::Plan || self.tut.is_some() || self.pending.is_some() { return false; }
+        if self.phase != Phase::Plan || self.tut.is_some() || self.pending.is_some() || self.guides_first_case() {
+            return false;
+        }
         let day = self.city.day;
         let price = self.city.price;
         let plague = self.city.plague;
         let grain = self.city.grain;
         let need = self.city.daily_grain_need();
         let court = self.city.court;
-        let hazard = self.city.sections.iter().map(|s| s.hazard).fold(0.0, f64::max);
         let mut top = 0;
         let mut low = 0;
         for i in 1..self.city.factions.len() {
@@ -818,11 +923,11 @@ impl App {
         } else if day >= 20 && self.city.court_last == 0 && !seen(&self.tips, "session") {
             Some(("session", "师爷：今日是五方堂议之期。府库只够顾一边，今日偏向谁，另一边都记着。"))
         } else if self.city.neighbors.pending() > 0 && !seen(&self.tips, "neighbor") {
-            Some(("neighbor", "师爷：邻县簿里有信等着覆。陈留要水报，封丘要夫料，中牟往这边送人。三日不回，就当辞了——辞了也记在邻封的公文里。"))
-        } else if day >= 3 && hazard > 0.30 && !seen(&self.tips, "hazard") {
-            Some(("hazard", "师爷：堤下若有闷响、堤脚冒浑水，别只当寻常渗水。派河工巡堤，或亲自去勘——隐患不查，迟早成决口。"))
-        } else if (3..=6).contains(&day) && self.desk.counted == 0 && !seen(&self.tips, "lead-hint") {
-            Some(("lead-hint", "师爷：这几天只盯着堤。衙内还没点过仓——不知道仓里够几夜，往后调粮、立约、平粜都是空谈。左边「到任头七日」那几件，点一下就能去办。"))
+            Some(("neighbor", if self.city.neighbors.historical {
+                "师爷：邻县急函到了。先看河路和回覆限期，再比哪一班人腾得出。定下的差事，还要等回报。"
+            } else {
+                "师爷：邻县簿里有信等着覆。陈留要水报，封丘要夫料，中牟往这边送人。三日不回，就当辞了——辞了也记在邻封的公文里。"
+            }))
         } else if day >= 12 && spread >= 20.0 && self.city.factions[top].value >= 62.0
             && self.city.factions[low].value <= 45.0 && !seen(&self.tips, "power") {
             Some(("power", "师爷：五方的秤已经歪了。势盛的一方会自己找上门来压另一方；要么扶一把弱的，要么早做打算。"))
@@ -911,7 +1016,7 @@ fn resume_campaign(app: &Rc<RefCell<App>>) {
         let mut app = app.borrow_mut();
         app.replaying = true;
         ui::suppress_replay_render(true);
-        app.start_run(Some(journal.seed));
+        app.start_run(Some(journal.seed), journal.historical_neighbors, journal.progressive_desk, journal.field_first);
     }
     for entry in &journal.entries {
         match entry {
@@ -961,7 +1066,6 @@ fn resume_campaign(app: &Rc<RefCell<App>>) {
         }
         Phase::Intro => show_title(false, ""),
     }
-    if let Some(tutorial) = app.tut { ui::tutorial(tutorial); }
 }
 
 fn handle(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64) {
@@ -985,15 +1089,108 @@ fn handle(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64) {
     a.save_campaign();
 }
 
+fn field_receipt(task: Task, time: u32, status: &'static str, note: &str,
+    changes: Vec<(&'static str, String)>) -> folio::Receipt {
+    use folio::Subject;
+    let subject = match task {
+        Task::Brace(_) => Subject::River,
+        Task::ServePorridge => Subject::Relief,
+        Task::SplitQueue => Subject::Health,
+        _ => Subject::Grain,
+    };
+    folio::Receipt {
+        title: task.name(), plate: folio::Plate(subject, task.name()), time, decision: Some(task.name()),
+        status, note: note.into(), changes, dispatched: None, source: "", case_id: None,
+    }
+}
+
 fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64) {
     let mut a = app.borrow_mut();
+    let account_title = match act {
+        "order-stamp" => a.draft.map(|draft| match draft {
+            ui::Draft::Ordinary { order, .. } => order.name,
+            ui::Draft::Field(task) => task.name(),
+        }),
+        "county-choose" => id.parse::<usize>().ok().and_then(story::find).map(|case| case.title),
+        "opt" => a.pending.map(|ev| ev.title),
+        "accord-sign" => Some("立约"),
+        "favor" => Some("五方通融"),
+        "nb-full" | "nb-half" | "nb-argue" | "nb-admit" | "nb-refuse" => Some("邻县往来"),
+        "mouth-work" => Some("口门抢险"),
+        "gate-place" => Some("南门船班"),
+        "personal" => Task::from_action(id, i).map(Task::name),
+        _ => None,
+    };
+    let before = account_title.map(|title| (title, a.funds(), a.receipts.len()));
     match act {
         "demo" => a.start_demo(),
+        "neighbor-demo" => a.start_neighbor_demo(),
         "gate-demo" => a.start_gate_demo(),
+        "accounts-read" => {
+            a.accounts.mark_read(id == "alert");
+            a.running = false;
+            a.dirty = true;
+        }
+        "accounts-receipt" => {
+            if i >= a.receipts.len() { return; }
+            a.running = false;
+            ui::close_accounts();
+            county_ui::book(&a.story, &a.receipts, Some(i));
+            a.dirty = true;
+        }
         "personal" => {
             if let Some(task) = Task::from_action(id, i) {
                 a.attend(task, now);
             }
+        }
+        "arrival-skip" => {
+            if a.phase == Phase::Plan && a.guides_first_case() {
+                a.tips.push("arrival-skipped");
+                if a.desk_intro == DeskIntro::Handoff { a.desk_intro = DeskIntro::Full; }
+                a.dirty = true;
+            }
+        }
+        "desk-unfold" => {
+            if a.phase != Phase::Plan || a.draft.is_some() || a.council.is_some() || a.neighbors_open { return; }
+            let Some((expected, next)) = a.desk_intro.next() else { return; };
+            if id == "full" {
+                a.desk_intro = DeskIntro::Full;
+            } else if id == expected && !a.guides_first_case() {
+                a.desk_intro = next;
+                let place = match next {
+                    DeskIntro::River => 0,
+                    DeskIntro::Supplies => 1,
+                    DeskIntro::Market => 2,
+                    _ => 1,
+                };
+                a.manual_scene = Some(place);
+                a.enter_scene(place);
+                if id == "neighbors" { a.neighbors_open = true; }
+            } else { return; }
+            a.running = false;
+            a.dirty = true;
+        }
+        "field-check" => {
+            let Some(task) = Task::from_action(id, i).filter(|task| task.is_observation()) else { return; };
+            if a.phase != Phase::Plan || task.place() != a.scene_to as u8
+                || a.council.is_some() || a.neighbors_open || a.watch.busy(Lane::Magistrate)
+                || a.desk.unavailable(task, &a.city).is_some() { return; }
+            a.verification_draft = a.draft.take();
+            a.attend(task, now);
+        }
+        "field-plan" | "field-guide" => {
+            let Some(task) = Task::from_action(id, i).filter(|task| watch::field_lane(*task).is_some())
+            else { return; };
+            if a.phase != Phase::Plan || a.council.is_some() || a.neighbors_open
+                || (act == "field-plan" && task.place() != a.scene_to as u8) { return; }
+            if act == "field-guide" {
+                if id == "store" && a.guides_first_case() { a.tips.push("arrival-skipped"); }
+                a.manual_scene = Some(task.place());
+                a.enter_scene(task.place());
+            }
+            a.running = false;
+            a.draft = Some(ui::Draft::Field(task));
+            a.dirty = true;
         }
         "county-open" => {
             if a.phase != Phase::Plan { return; }
@@ -1030,7 +1227,7 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
                     a.watch.link_receipt(case.options[i].lane, index);
                     county_ui::close();
                     a.say(note);
-                    a.running = true;
+                    a.running = case.id != 1 || !a.guides_first_case();
                     a.pace = now + 850.0;
                 }
                 Err(_) => county_ui::scene(story, case, city, watch),
@@ -1044,15 +1241,15 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
             let focus = match act {
                 "folio-latest" => a.latest_receipt,
                 "gate-folio" => a.receipts.iter().rposition(|r| r.title == "南门抢险" && r.status == "结报"),
-                "county-book" if id == "first-case" => {
-                    let index = a.receipts.iter().rposition(|r| r.case_id == Some(1));
-                    if index.is_some() && !a.tips.contains(&"first-case-receipt") {
-                        a.tips.push("first-case-receipt");
-                    }
-                    index
-                }
+                "county-book" if id == "first-case" =>
+                    a.receipts.iter().rposition(|r| r.case_id == Some(1)),
                 _ => None,
             };
+            if focus.is_some_and(|index| a.receipts[index].case_id == Some(1))
+                && story::find(1).is_some_and(|case| matches!(a.story.state(case), Status::Done(_)))
+                && !a.tips.contains(&"first-case-receipt") {
+                a.tips.push("first-case-receipt");
+            }
             a.running = false;
             a.story.selected = None;
             county_ui::book(&a.story, &a.receipts, focus);
@@ -1170,7 +1367,7 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
                 a.enter_scene(place);
             }
             a.running = false;
-            a.draft = Some(ui::Draft { order, bank });
+            a.draft = Some(ui::Draft::Ordinary { order, bank });
             a.dirty = true;
         }
         "council" => {
@@ -1193,6 +1390,13 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
             a.neighbors_open = !a.neighbors_open;
             a.dirty = true;
         }
+        "nb-init" => {
+            if a.phase != Phase::Plan || !a.neighbors_open { return; }
+            if let Some(note) = neighbors::initiate(&mut a.city, i) {
+                a.say(note);
+                a.dirty = true;
+            }
+        }
         "nb-full" => { if a.phase == Phase::Plan { a.neighbor_answer(i, "全应"); a.dirty = true; } }
         "nb-half" => { if a.phase == Phase::Plan { a.neighbor_answer(i, "半应"); a.dirty = true; } }
         "nb-argue" => { if a.phase == Phase::Plan { a.neighbor_answer(i, "申辩"); a.dirty = true; } }
@@ -1206,6 +1410,7 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
         "lead-go" => {
             if a.phase != Phase::Plan || a.draft.is_some() || a.council.is_some()
                 || (id == "guide" && a.neighbors_open) { return; }
+            if id == "guide" && a.guides_first_case() { a.tips.push("arrival-skipped"); }
             a.running = false;
             match i {
                 3 | 6 => {
@@ -1218,14 +1423,14 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
                     a.manual_scene = Some(0);
                     a.enter_scene(0);
                     if let Some(order) = game::ORDERS.iter().find(|order| order.id == "dike") {
-                        a.draft = Some(ui::Draft { order, bank: Some(a.city.critical_bank()) });
+                        a.draft = Some(ui::Draft::Ordinary { order, bank: Some(a.city.critical_bank()) });
                     }
                 }
                 4 if id == "guide" => {
                     a.manual_scene = Some(1);
                     a.enter_scene(1);
                     if let Some(order) = ui::order_at(1, "report") {
-                        a.draft = Some(ui::Draft { order, bank: None });
+                        a.draft = Some(ui::Draft::Ordinary { order, bank: None });
                     }
                 }
                 1 | 4 | 5 => {
@@ -1272,18 +1477,39 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
         "order-stamp" => {
             if a.phase != Phase::Plan { return; }
             if let Some(draft) = a.draft.take() {
-                a.dispatch(draft.order.id, draft.bank);
+                match draft {
+                    ui::Draft::Ordinary { order, bank } => a.dispatch(order.id, bank),
+                    ui::Draft::Field(task) => a.dispatch_field(task),
+                }
             }
         }
         "order-cancel" => {
             a.draft = None;
             a.dirty = true;
         }
+        "strategy-open" => {
+            if a.phase != Phase::Plan || !a.strategy_ready() || a.draft.is_some() || a.council.is_some()
+                || a.neighbors_open || county_ui::is_open() { return; }
+            a.running = false;
+            a.pending = Some(&events::STRATEGY_BRIEFING);
+            a.phase = Phase::Event;
+            a.ev_step = 0;
+            a.ev_at = now;
+            ui::show_event(&events::STRATEGY_BRIEFING, &a.city, &a.watch, 0, &[]);
+            a.dirty = true;
+        }
+        "strategy-close" => {
+            if !a.pending.is_some_and(|event| event.id == events::STRATEGY_BRIEFING.id) { return; }
+            a.pending = None;
+            a.phase = Phase::Plan;
+            ui::hide_event();
+            a.dirty = true;
+        }
         "opt" => {
             if let Some(ev) = a.pending {
                 let before = folio::Snapshot::take(&a.city);
                 let status;
-                let note;
+                let mut note;
                 let mut lane = None;
                 if i == ev.opts.len() && events::cannot_answer(&a.city, ev, &a.watch) {
                     note = events::defer(&mut a.city,ev);
@@ -1300,6 +1526,9 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
                         status = "已批";
                     }
                 } else { return; }
+                if ev.id == events::STRATEGY_BRIEFING.id {
+                    note.text.push_str(a.city.strategy_note());
+                }
                 let changes = before.changes(&a.city);
                 let time = a.watch.time;
                 let index = a.file(folio::Receipt::event(ev, time, i, status, &note, changes));
@@ -1309,7 +1538,6 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
                 a.draft = None;
                 a.phase=Phase::Plan;
                 ui::hide_event();
-                a.maybe_tutorial();
                 a.dirty=true;
             }
         }
@@ -1343,53 +1571,36 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
             }
         }
         "castclose" => ui::hide_cast(),
-        "tutopen" => {
-            // 剧情弹窗之上也能查：新手最想问“这词什么意思”的时候，往往正是开场戏里。
+        // Older saves may contain these turns from the retired manual overlay.
+        "tutopen" if a.replaying => {
             if matches!(a.phase, Phase::Plan | Phase::Intro | Phase::Event) {
                 a.running = false;
                 a.draft = None;
                 a.council = None;
                 a.tut = Some(0);
-                ui::tutorial(0);
                 a.dirty = true;
             }
         }
         "tutnext" => {
             if let Some(step) = a.tut {
-                if step + 1 >= ui::TUT_STEPS {
-                    a.end_tutorial();
-                } else {
-                    a.tut = Some(step + 1);
-                    ui::tutorial(step + 1);
-                }
+                a.tut = (step + 1 < 10).then_some(step + 1);
             }
         }
         "tutdone" => {
-            if a.tut.is_some() {
-                a.end_tutorial();
-            }
+            a.tut = None;
         }
         _ => {}
+    }
+    if let Some((title, funds, receipt_count)) = before {
+        let receipt = (a.receipts.len() > receipt_count).then_some(receipt_count);
+        a.account_change(title, funds, "", receipt);
     }
     if a.phase == Phase::Plan {
         a.city.check_outcome(false);
         a.finish_if_ended();
     }
-    a.lead_notes();
 }
 
-fn tut_seen() -> bool {
-    web_sys::window()
-        .and_then(|w| w.local_storage().ok().flatten())
-        .and_then(|s| s.get_item("bairishui.tut.v13").ok().flatten())
-        .is_some()
-}
-
-fn tut_mark() {
-    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-        let _ = s.set_item("bairishui.tut.v13", "1");
-    }
-}
 
 async fn start() -> App {
     let window = web_sys::window().unwrap();
@@ -1430,6 +1641,7 @@ async fn start() -> App {
         seed,
         log: Vec::new(),
         receipts: Vec::new(),
+        accounts: Accounts::default(),
         latest_receipt: None,
         journal: None,
         saved_raw: None,
@@ -1439,6 +1651,7 @@ async fn start() -> App {
         pending: None,
         phase: Phase::Intro,
         draft: None,
+        verification_draft: None,
         council: None,
         neighbors_open: false,
         dirty: true,
@@ -1451,6 +1664,8 @@ async fn start() -> App {
         ev_at: 0.0,
         watch: Watch::new(),
         desk: Desk::default(),
+        desk_intro: DeskIntro::Legacy,
+        field_first: false,
         lead: Lead::default(),
         accords: Accords::default(),
         story: Story::default(),
@@ -1478,7 +1693,7 @@ fn main() {
     wasm_bindgen_futures::spawn_local(async {
         let app = Rc::new(RefCell::new(start().await));
         show_title(false, "");
-        { let a = app.borrow(); ui::render(&a.city, &a.watch, &[], false, 0, None, false, &a.accords, None, false); }
+        { let a = app.borrow(); ui::render(&a.city, &a.watch, &[], false, 0, None, false, &a.accords, None, false, &a.desk); }
         if let Some(panel) = ui::el("county-case") {
             let app = app.clone();
             let on_cancel = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {

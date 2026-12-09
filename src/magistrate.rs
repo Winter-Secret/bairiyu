@@ -1,4 +1,4 @@
-//! 知县亲办与河工、渡船、差房共用时牌。
+//! 现场核验与依核验拟定的差务。
 
 use crate::game::{City, Delta, Kind, Msg, SEC_NAMES};
 
@@ -68,7 +68,7 @@ impl Task {
         }
     }
 
-    fn cost(self) -> Delta {
+    pub fn cost(self) -> Delta {
         match self {
             Self::Brace(_) => Delta { silver: -45.0, labor: -6.0, ..Delta::ZERO },
             Self::StoreGrain => Delta { grain: -RESERVE_LOAD, labor: -6.0, ..Delta::ZERO },
@@ -79,10 +79,50 @@ impl Task {
     }
 
     pub fn crew(self) -> f64 { -self.cost().labor }
+
+    pub fn prerequisite(self) -> Option<Self> {
+        match self {
+            Self::Brace(i) => Some(Self::Survey(i)),
+            Self::StoreGrain => Some(Self::CountGrain),
+            Self::ServePorridge | Self::SplitQueue => Some(Self::VisitShelter),
+            _ => None,
+        }
+    }
+
+    fn observation_slot(self) -> Option<usize> {
+        match self {
+            Self::Survey(i) => Some(i),
+            Self::CountGrain => Some(SEC_NAMES.len()),
+            Self::VisitShelter => Some(SEC_NAMES.len() + 1),
+            _ => None,
+        }
+    }
+
+    pub fn is_observation(self) -> bool { self.observation_slot().is_some() }
+
+    pub fn action_id(self) -> &'static str {
+        match self {
+            Self::Survey(_) => "survey",
+            Self::Brace(_) => "brace",
+            Self::CountGrain => "count",
+            Self::StoreGrain => "store",
+            Self::OpenReserve => "release",
+            Self::VisitShelter => "visit",
+            Self::ServePorridge => "porridge",
+            Self::SplitQueue => "queue",
+        }
+    }
+
+    pub fn field_subject(self) -> String {
+        self.bank().map_or_else(|| self.name().into(), |i| format!("{} · {}", SEC_NAMES[i], self.name()))
+    }
 }
 
 #[derive(Default)]
 pub struct Desk {
+    pub last_patrol: Option<u32>,
+    shelter_seen: f64,
+    flood_seen: f64,
     pub surveyed: [u32; 4],
     pub braced: [u32; 4],
     pub counted: u32,
@@ -91,6 +131,7 @@ pub struct Desk {
     separated: u32,
     pub reserve: f64,
     pub notes: [Option<(u32, String)>; 3],
+    observations: [Option<(u32, String)>; SEC_NAMES.len() + 2],
 }
 
 fn open_breach(city: &City, i: usize) -> bool {
@@ -103,6 +144,15 @@ fn needs_brace(city: &City, i: usize) -> bool {
 }
 
 impl Desk {
+    pub fn needs_shelter_recheck(&self, city: &City) -> bool {
+        self.visited != city.day && (city.flood > self.flood_seen
+            || (city.sheltered > city.pop * 0.05 && city.sheltered > self.shelter_seen))
+    }
+
+    pub fn observation(&self, task: Task) -> Option<&(u32, String)> {
+        self.observations.get(task.observation_slot()?)?.as_ref()
+    }
+
     pub fn unavailable(&self, task: Task, city: &City) -> Option<&'static str> {
         match task {
             Task::Survey(i) if self.surveyed[i] == city.day => return Some("这段今日已勘"),
@@ -184,6 +234,8 @@ impl Desk {
             }
             Task::VisitShelter => {
                 self.visited = city.day;
+                self.shelter_seen = city.sheltered;
+                self.flood_seen = city.flood;
                 let food = if city.sheltered > 0.0 || city.flood > 0.0 || city.morale < 56.0 {
                     "问到了等不到正赈的一批棚户"
                 } else { "今日棚户领食尚有着落" };
@@ -206,6 +258,9 @@ impl Desk {
             }
         };
         self.notes[task.place() as usize] = Some((time, report.clone()));
+        if let Some(slot) = task.observation_slot() {
+            self.observations[slot] = Some((time, report.clone()));
+        }
         Msg::new(kind, report)
     }
 }
