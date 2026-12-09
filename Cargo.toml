@@ -1,0 +1,30 @@
+[package]
+name = "summer-web-game"
+version = "0.1.0"
+edition = "2021"
+# Summer ships Rust 1.99. With resolver 3 cargo picks crate versions that build with it.
+rust-version = "1.99"
+resolver = "3"
+
+[dependencies]
+# WebGPU first. The "webgl" feature is the WebGL 2 fallback for browsers without WebGPU.
+wgpu = { version = "30", default-features = false, features = ["std", "webgpu", "webgl", "wgsl"] }
+# Exactly the version of the wasm-bindgen tool Summer ships. Do not change it.
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+  "Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement",
+  "KeyboardEvent", "Event", "EventTarget", "MouseEvent", "Performance", "DomTokenList",
+  "Storage",
+] }
+console_error_panic_hook = "0.1"
+bytemuck = { version = "1", features = ["derive"] }
+
+# Dev: no debug info. The page never gets it, and the build folder is half the size.
+[profile.dev]
+debug = false
+
+[profile.release]
+opt-level = "s"
+lto = true

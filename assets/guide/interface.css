@@ -1,0 +1,112 @@
+html[data-interface-tour] :is(#tut, #modal, #glossary-note, #personal-board) {
+  visibility: hidden;
+}
+
+#interface-tour {
+  --tour-gold: #efcc87;
+  --tour-ink: #171f1e;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #f0e6d2;
+  background: transparent;
+  overflow: hidden;
+}
+
+#interface-tour::backdrop { background: transparent; }
+#interface-tour:has(#interface-tour-frame[hidden]) { background: #080d0bd9; }
+#interface-tour [hidden] { display: none; }
+#glossary-note [data-gloss-locate][hidden] { display: none; }
+
+#interface-tour-frame {
+  position: absolute;
+  z-index: 1;
+  border: 2px solid var(--tour-gold);
+  border-radius: 5px;
+  box-shadow: 0 0 0 180vmax #08100ec9, 0 0 15px #efcc8759, inset 0 0 0 1px #1a1b16;
+  pointer-events: none;
+}
+
+#interface-tour-pointer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  stroke: var(--tour-gold);
+  fill: var(--tour-gold);
+}
+#interface-tour-pointer line { stroke-width: 1.5px; }
+
+#interface-tour-card {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  display: grid;
+  gap: 11px;
+  width: min(386px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 12px 15px 14px;
+  border: 1px solid #ab8c55;
+  border-radius: 4px;
+  box-shadow: 0 16px 44px #080d0bd6, inset 0 1px #e4c28930;
+  background: var(--tour-ink);
+  font-family: "PingFang SC", "Noto Sans CJK SC", sans-serif;
+}
+
+#interface-tour-card header {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid #7a705158;
+}
+#interface-tour-card label { font-size: 12px; color: #dfc186; white-space: nowrap; }
+#interface-tour-card button, #interface-tour-card select {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid #746546;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0;
+  color: #f0e6d2;
+  background: #2a3028;
+}
+#interface-tour-card select { min-width: 0; color-scheme: dark; cursor: pointer; }
+#interface-tour-card button:not(:disabled) { cursor: pointer; }
+#interface-tour-card button:disabled { opacity: .42; }
+#interface-tour-card :is(button, select):focus-visible { outline: 2px solid var(--tour-gold); outline-offset: 2px; }
+#interface-tour-card #interface-tour-close { padding-inline: 9px; font-size: 18px; line-height: 1; }
+.interface-tour-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
+#interface-tour-title {
+  margin: 0;
+  font: 600 20px/1.25 "Songti SC", "Noto Serif CJK SC", serif;
+  color: #edd2a0;
+}
+#interface-tour-position { font-size: 11px; color: #d0c0a1; }
+#interface-tour-copy, #interface-tour-observed { font-size: 13px; line-height: 1.6; margin: 6px 0 0; }
+#interface-tour-observed { padding: 4px 8px; color: #d9e4cf; background: #344238; border-radius: 2px; }
+#interface-tour-card footer, #interface-tour-card footer > div { display: flex; flex-wrap: wrap; gap: 6px; }
+#interface-tour-card footer { justify-content: space-between; }
+#interface-tour-card #interface-tour-next { color: #201a11; background: #e2c38b; border-color: #f0d499; }
+
+#tut .tut-locations, #tut .tutrow { display: flex; flex-wrap: wrap; gap: 7px 10px; }
+#tut .tut-locations button {
+  min-height: 33px;
+  padding: 3px 8px;
+  letter-spacing: 0;
+  text-indent: 0;
+  color: #f0dcb6;
+  border: 1px solid #8c7654;
+  background: #2c2b24;
+}

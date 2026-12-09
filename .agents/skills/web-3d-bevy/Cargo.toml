@@ -1,0 +1,26 @@
+[package]
+name = "summer-web-game"
+version = "0.1.0"
+edition = "2021"
+# Summer ships Rust 1.99. With resolver 3 cargo picks crate versions that build with it.
+rust-version = "1.99"
+resolver = "3"
+
+[dependencies]
+# Bevy with its default features (PBR, glTF, UI, text, audio, input) and the WebGPU backend.
+# WebGPU only: there is no WebGL 2 fallback. Do not add the "webgl2" feature.
+# Exactly 0.20.1: Summer builds it with a fixed bevy_pbr 0.20.1, so 3D also draws in Safari.
+bevy = { version = "=0.20.1", features = ["webgpu"] }
+# Exactly the version of the wasm-bindgen tool Summer ships. Do not change it.
+wasm-bindgen = "=0.2.130"
+
+# Dev: light optimization and no debug info. The first build takes minutes, later builds take seconds.
+[profile.dev]
+opt-level = 1
+debug = false
+
+# Release: small file for the web.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

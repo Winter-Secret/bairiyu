@@ -1,0 +1,4 @@
+{
+	"kind": "web-only",
+	"template": "web-rust-wgpu"
+}

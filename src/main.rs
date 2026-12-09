@@ -1,0 +1,1624 @@
+//! 百日水灾：黄河城主的百日汛情。
+
+mod accord;
+mod archives;
+mod cast;
+mod county_ui;
+mod events;
+mod folio;
+mod game;
+mod gate;
+mod magistrate;
+mod neighbors;
+mod petitions;
+mod progress;
+mod scene;
+mod story;
+mod ui;
+mod watch;
+#[cfg(test)]
+mod interface_tests;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+use web_sys::HtmlCanvasElement;
+
+use accord::{Accords, SIDES};
+use events::EventDef;
+use game::{City, Kind, Msg};
+use magistrate::{Desk, Task};
+use scene::{Scene, Uniforms};
+use story::{Status, Story};
+use watch::{Lane, Watch, Work};
+
+#[wasm_bindgen(module = "/assets/art/atmosphere.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = paintWorld)]
+    fn paint_world(
+        time: f32, from: f32, to: f32, transition: f32, rain: f32, water: f32,
+        night: f32, flash: f32, boat: f32, shake: f32, flooded: f64, shift: f32, breach: f32, run: u32,
+    ) -> bool;
+}
+
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
+enum Phase {
+    Intro,
+    Plan,
+    Event,
+    Gate,
+    Over,
+}
+
+/// 「到任头七日」里只能由界面记下的事：开过议事、买过塘报、抬过高仓。
+#[derive(Default, Clone, Copy)]
+struct Lead {
+    dike: bool,
+    council: bool,
+    report: bool,
+    store: bool,
+}
+
+/// 头七日每一件的完成话：说的是它往后在什么时候救命，不是再讲一遍规矩。
+const LEAD_TIPS: [(&str, &str); 7] = [
+    ("lead-dike", "师爷：这一段护住了。堤只撑到这一峰——往后九十多天，粮、人、船、疫一样要跟上。左边「到任头七日」，我一件件列着。"),
+    ("lead-count", "师爷：仓里数已清。点仓不只是看个数：不点仓，往高仓抬粮的文书都不能落印。"),
+    ("lead-shelter", "师爷：问过棚户了。往后添一锅粥、分棚错队，都从这里起手；粥换的是民心，不是纸上的数。"),
+    ("lead-council", "师爷：五方议事看过了。粮食、人手、船脚、秸料都在他们手里，县里拿什么换，得当面谈。"),
+    ("lead-report", "师爷：塘报买回来了。上游水头和三日雨情早到一封，巡堤、堵口、调船才排得开。"),
+    ("lead-store", "师爷：三百石进了高仓。主仓一淹，这一笔是单独留着的救命粮。"),
+    ("lead-accord", "师爷：头一纸约立下了。对方先垫了东西，县里就得在期限内办成那件差事；办不成，是记旧怨的。"),
+];
+
+struct App {
+    canvas: HtmlCanvasElement,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    scene: Scene,
+    t: f32,
+    last_ms: f64,
+    city: City,
+    seed: u32,
+    log: Vec<(u32, Msg)>,
+    receipts: Vec<folio::Receipt>,
+    latest_receipt: Option<usize>,
+    journal: Option<progress::Journal>,
+    saved_raw: Option<String>,
+    written_entries: Option<usize>,
+    replaying: bool,
+    fired: Vec<&'static str>,
+    pending: Option<&'static EventDef>,
+    phase: Phase,
+    draft: Option<ui::Draft>,
+    council: Option<usize>,
+    neighbors_open: bool,
+    dirty: bool,
+    vis_rain: f32,
+    vis_water: f32,
+    flash: f32,
+    breach_fx: f32,
+    shake: f32,
+    caption_until: f64,
+    ev_at: f64,
+    watch: Watch,
+    desk: Desk,
+    lead: Lead,
+    accords: Accords,
+    story: Story,
+    running: bool,
+    pace: f64,
+    vis_light: f32,
+    vis_boat: f32,
+    vis_oar: f32,
+    scene_from: f32,
+    scene_to: f32,
+    scene_t: f32,
+    manual_scene: Option<u8>,
+    tut: Option<usize>,
+    gate: Option<gate::Operation>,
+    gate_ready: bool,
+    ev_step: usize,
+    ev_known: Vec<&'static str>,
+    cast_seen: Vec<&'static str>,
+    /// 一局之内已经提醒过的师爷话，避免反复打断。
+    tips: Vec<&'static str>,
+}
+
+impl App {
+    fn frame(&mut self, dt: f32, now: f64) {
+        self.t += dt;
+        if self.running && matches!(self.phase, Phase::Plan | Phase::Gate) && now >= self.pace {
+            self.pace = now + 850.0;
+            self.step_hour(now);
+            self.save_campaign();
+        }
+        let h = self.watch.hour() as f32;
+        let light = (((h - 12.0) * std::f32::consts::PI / 12.0).cos() * 1.15 + 0.22).clamp(0.0, 1.0);
+        self.vis_light += (light - self.vis_light) * (dt * 1.6).min(1.0);
+        // 换景的淡入要快：后台标签页里 rAF 会被节流，慢淡入会把两个场景糊在一处。
+        self.scene_t = (self.scene_t + dt * 6.0).min(1.0);
+        let boat = self.watch.active(Lane::Boat);
+        let goal = boat.map_or(0.0, |j| j.progress(self.watch.time));
+        self.vis_boat += (goal - self.vis_boat) * (dt * 3.3).min(1.0);
+        self.vis_oar += ((if boat.is_some() { 1.0 } else { 0.0 }) - self.vis_oar) * (dt * 2.2).min(1.0);
+
+        // 画面随状态缓慢变化：雨势、水位。
+        let target_rain = self.city.rain as f32;
+        self.vis_rain += (target_rain - self.vis_rain) * (dt * 1.4).min(1.0);
+        let target_water = (self.city.water / self.city.dike) as f32;
+        self.vis_water += (target_water - self.vis_water) * (dt * 2.2).min(1.0);
+
+        if self.city.rain > 0.6 && (self.t * 0.19).sin() > 0.9997 {
+            self.flash = 1.0;
+        }
+        self.flash = (self.flash - dt * 2.6).max(0.0);
+        self.breach_fx = (self.breach_fx - dt * 0.55).max(0.0);
+        self.shake = (self.shake - dt * 1.7).max(0.0);
+
+        let ratio = web_sys::window().unwrap().device_pixel_ratio() as f32;
+        let w = (self.canvas.client_width() as f32 * ratio).max(1.0);
+        let h = (self.canvas.client_height() as f32 * ratio).max(1.0);
+        let u = Uniforms {
+            r: [w, h, self.t, self.vis_water],
+            a: [self.vis_rain, self.flash, self.breach_fx, (self.city.plague / 100.0) as f32],
+            b: [
+                (self.city.morale / 100.0) as f32,
+                self.city.river_shift as f32,
+                if self.city.breach > 0 {
+                    (self.city.breach_sec as f32 + 1.0) / 4.0
+                } else {
+                    0.0
+                },
+                self.shake * self.shake,
+            ],
+            c: [self.vis_light, self.vis_boat, self.vis_oar, 0.0],
+            d: [self.scene_from, self.scene_to, self.scene_t, 1.0 - self.vis_light],
+        };
+        let boat_progress = if boat.is_some() { self.vis_boat.max(0.015) } else { 0.0 };
+        if !paint_world(
+            self.t, self.scene_from, self.scene_to, self.scene_t, self.vis_rain, self.vis_water,
+            1.0 - self.vis_light, self.flash, boat_progress, self.shake, self.city.flood,
+            self.city.river_shift as f32, self.breach_fx, self.seed,
+        ) {
+            self.scene.draw(&self.canvas, &self.device, &self.queue, u);
+        }
+
+        if self.dirty {
+            self.dirty = false;
+            ui::render(
+                &self.city, &self.watch, &self.log, self.phase == Phase::Plan, self.scene_to as u8,
+                self.draft, self.running, &self.accords, self.council, self.neighbors_open,
+            );
+            ui::render_personal(
+                &self.desk, &self.city, &self.watch, self.scene_to as u8,
+                self.phase == Phase::Plan,
+                if self.council.is_some() { Some("请先结束议事") }
+                else if self.draft.is_some() { Some("先处理拟批") }
+                else if self.neighbors_open { Some("请先合上邻县簿") } else { None },
+            );
+            let mut lead = [false; ui::LEAD_LEN];
+            for (i, flag) in lead.iter_mut().enumerate() { *flag = self.lead_done(i); }
+            ui::lead(&lead, &self.watch, self.city.day);
+            let guiding = self.phase == Phase::Plan && self.draft.is_none()
+                && self.council.is_none() && !self.neighbors_open;
+            ui::field_guide(&self.city, &self.watch, &self.story, guiding, self.scene_to as u8,
+                self.tips.contains(&"first-case-receipt"), self.gate_ready);
+            ui::render_gate_prep(&self.city, &self.watch, self.gate_ready, self.phase == Phase::Plan);
+            county_ui::render(&self.story, &self.watch, self.scene_to as u8, self.phase == Phase::Plan);
+            if let Some(op) = &self.gate {
+                ui::render_gate(op, &self.city, &self.watch, self.running);
+            }
+        }
+        if self.caption_until > 0.0 && now > self.caption_until {
+            self.caption_until = 0.0;
+            ui::clear_caption();
+        }
+    }
+
+    fn say(&mut self, m: Msg) {
+        if let Some(receipt) = folio::Receipt::bulletin(&m, self.watch.time) {
+            self.file(receipt);
+        }
+        self.log.push((self.watch.time, m));
+        if self.log.len() > 80 {
+            self.log.remove(0);
+        }
+    }
+
+    fn file(&mut self, receipt: folio::Receipt) -> usize {
+        let index = self.receipts.len();
+        self.receipts.push(receipt);
+        self.mark_receipt(index);
+        index
+    }
+
+    fn mark_receipt(&mut self, index: usize) {
+        self.latest_receipt = Some(index);
+        let title = self.receipts[index].title;
+        if let Some(button) = ui::el("county-book-launch") {
+            let _ = button.set_attribute("data-new", "");
+            let _ = button.set_attribute("title", &format!("回执 · 新到：{title}"));
+        }
+    }
+
+    fn conclude_receipt(&mut self, mut receipt: folio::Receipt, linked: Option<usize>) {
+        if let Some(index) = linked {
+            if let Some(in_progress) = self.receipts.get_mut(index) {
+                receipt.dispatched = Some((in_progress.time, std::mem::take(&mut in_progress.changes)));
+                *in_progress = receipt;
+                self.mark_receipt(index);
+                return;
+            }
+        }
+        self.file(receipt);
+    }
+
+    /// 回覆邻封：全应、半应、申辩、认了、辞，都留一张回执。
+    fn neighbor_answer(&mut self, i: usize, decision: &'static str) {
+        let Some(neighbor) = self.city.neighbors.list.get(i) else { return; };
+        let Some(ask) = neighbor.ask else { return; };
+        let relation = neighbor.relation;
+        let before = folio::Snapshot::take(&self.city);
+        let result = match decision {
+            "全应" | "半应" => neighbors::send(&mut self.city, &mut self.watch, i, decision == "半应"),
+            "申辩" => neighbors::argue(&mut self.city, i).map(|m| (m, None)),
+            "认了" if ask.kind == neighbors::AskKind::Complaint => Ok((neighbors::admit(&mut self.city, i), None)),
+            "认了" => return,
+            _ => Ok((neighbors::refuse(&mut self.city, i, false), None)),
+        };
+        match result {
+            Ok((m, lane)) => {
+                let mut changes = before.changes(&self.city);
+                let difference = (self.city.neighbors.list[i].relation - relation).round();
+                if difference != 0.0 { changes.push(("邻县关系", format!("{difference:+.0} 点"))); }
+                let plate = folio::neighbor(ask.kind);
+                let mut receipt = folio::neighbor_receipt(i, plate, self.watch.time, decision, &m, changes);
+                if lane.is_some() { receipt.status = "在途"; }
+                let index = self.file(receipt);
+                if let Some(lane) = lane { self.watch.link_receipt(lane, index); }
+                self.say(m);
+            }
+            Err(r) => self.say(Msg::new(Kind::Warn, r)),
+        }
+    }
+
+    /// 换景：从此刻正在显示的画面淡入新景。
+    fn enter_scene(&mut self, id: u8) {
+        let idf = id as f32;
+        if (self.scene_to - idf).abs() < 0.01 {
+            return;
+        }
+        let cur = self.scene_from + (self.scene_to - self.scene_from) * self.scene_t;
+        self.scene_from = cur;
+        self.scene_to = idf;
+        self.scene_t = 0.0;
+        ui::set_place(id);
+    }
+
+    fn maybe_tutorial(&mut self) {
+        if self.tut.is_some() || tut_seen() {
+            return;
+        }
+        self.tut = Some(0);
+        ui::tutorial(0);
+    }
+
+    fn end_tutorial(&mut self) {
+        self.tut = None;
+        if !self.replaying { tut_mark(); }
+        ui::hide_tutorial();
+    }
+
+    fn reset_run(&mut self, seed: Option<u32>) {
+        self.seed = seed.unwrap_or_else(|| self.seed.wrapping_mul(1664525).wrapping_add(1013904223));
+        self.city = City::new(self.seed);
+        self.watch = Watch::new();
+        self.desk = Desk::default();
+        self.lead = Lead::default();
+        self.running = false;
+        self.pace = 0.0;
+        self.vis_light = 0.25;
+        self.vis_boat = 0.0;
+        self.vis_oar = 0.0;
+        self.log.clear();
+        self.receipts.clear();
+        self.latest_receipt = None;
+        self.journal = None;
+        self.written_entries = None;
+        ui::show("save-error", false);
+        if let Some(button) = ui::el("county-book-launch") {
+            let _ = button.remove_attribute("data-new");
+            let _ = button.set_attribute("title", "回执：批示、结报与工料对照");
+        }
+        self.fired.clear();
+        self.pending = None;
+        self.gate = None;
+        self.gate_ready = false;
+        self.ev_step = 0;
+        self.ev_known.clear();
+        self.cast_seen.clear();
+        self.tips.clear();
+        self.draft = None;
+        self.council = None;
+        self.neighbors_open = false;
+        self.accords = Accords::default();
+        self.story = Story::default();
+        self.phase = Phase::Plan;
+        self.vis_rain = 0.5;
+        self.vis_water = 0.64;
+        self.flash = 0.0;
+        self.breach_fx = 0.0;
+        self.shake = 0.0;
+        self.scene_from = 0.0;
+        self.scene_to = 0.0;
+        self.scene_t = 1.0;
+        self.manual_scene = None;
+        self.tut = None;
+        self.dirty = true;
+        ui::hide_veil();
+        ui::hide_tutorial();
+        ui::hide_event();
+        county_ui::close();
+        ui::show_gate(false);
+        ui::set_place(0);
+    }
+
+    fn start_run(&mut self, seed: Option<u32>) {
+        self.reset_run(seed);
+        self.county_reports();
+        if let Some(ev) = events::scripted(1) { self.present(ev); }
+        if !self.replaying { self.maybe_tutorial(); }
+    }
+
+    fn begin_campaign(&mut self) {
+        self.saved_raw = saved_campaign();
+        self.start_run(None);
+        self.journal = Some(progress::Journal::new(self.seed));
+        self.save_campaign();
+    }
+
+    fn campaign_signature(&self) -> u64 {
+        let city = &self.city;
+        let jobs: Vec<_> = self.watch.jobs.iter().map(|job| (job.name(), job.due, job.receipt)).collect();
+        let pending = self.pending.map(|event| event.id);
+        progress::signature(&format!(
+            "{:?}|{pending:?}|{}|{}|{:?}|{:?}|{jobs:?}|{}|{}|{}",
+            self.phase, self.watch.time, city.rng.state(),
+            [city.silver, city.grain, city.labor, city.pop, city.dead, city.morale, city.court, city.water],
+            city.sections.map(|bank| [bank.dike, bank.wet, bank.hazard]),
+            self.receipts.len(), self.ev_step, self.fired.len(),
+        ))
+    }
+
+    fn save_campaign(&mut self) {
+        let Some(journal) = self.journal.as_ref() else { return; };
+        let count = journal.entries.len();
+        if self.replaying || self.written_entries == Some(count) { return; }
+        let signature = self.campaign_signature();
+        let Some(journal) = self.journal.as_mut() else { return; };
+        journal.day = self.city.day;
+        journal.time = self.watch.time;
+        journal.signature = signature;
+        let raw = journal.encode();
+        let result = game_storage().and_then(|storage| {
+            let disk = storage.get_item(progress::KEY).ok()?;
+            if disk != self.saved_raw { return Some(false); }
+            storage.set_item(progress::KEY, &raw).ok()?;
+            Some(true)
+        });
+        let note = match result {
+            Some(true) => {
+                self.saved_raw = Some(raw);
+                self.written_entries = Some(count);
+                ""
+            }
+            Some(false) => "另一窗口已更新存档，本窗口的进度暂未写入。",
+            None => "本浏览器暂时无法写入存档，当前进度尚未保存。",
+        };
+        ui::set_text("save-error", note);
+        ui::show("save-error", !note.is_empty());
+    }
+
+    fn start_demo(&mut self) {
+        self.reset_run(None);
+        self.city.day=26;
+        self.city.begin_day();
+        self.city.river_decided=true;
+        self.city.breach=1;
+        self.city.breach_sec=3;
+        self.city.water=3.53;
+        self.city.flood=4.0;
+        self.city.bundles=1;
+        self.city.grain=4800.0;
+        self.city.silver=1800.0;
+        self.watch.time=25*24+7;
+        self.fired.clear();
+        self.pending=None;
+        self.phase=Phase::Plan;
+        ui::hide_event();
+        self.say(Msg::new(Kind::Info,"试局 · 南堤有口，库里只剩一垛秸料。朱仙镇今早有人来谈船脚。"));
+        self.county_reports();
+        self.dirty=true;
+    }
+
+    fn start_gate_demo(&mut self) {
+        self.reset_run(None);
+        self.city = City::new(1841);
+        self.city.day = 12;
+        self.city.begin_day();
+        self.watch.time = 11 * 24 + gate::OPEN;
+        self.open_gate(true);
+    }
+
+    fn open_gate(&mut self, trial: bool) {
+        self.gate = Some(gate::Operation::new(trial, self.gate_ready));
+        self.phase = Phase::Gate;
+        self.running = false;
+        self.manual_scene = None;
+        self.caption_until = 0.0;
+        ui::clear_caption();
+        self.enter_scene(2);
+        ui::show_gate(true);
+        self.dirty = true;
+    }
+
+    fn present(&mut self, ev: &'static EventDef) {
+        self.council = None;
+        self.neighbors_open = false;
+        self.fired.push(ev.id);
+        if let Some(report) = events::arrive(&mut self.city, ev) { self.say(report); }
+        if ev.id == "xiangfu_gate" {
+            self.open_gate(false);
+            return;
+        }
+        self.running = false;
+        self.manual_scene = None;
+        if ev.id == "court_session" {
+            self.city.court_last = self.city.day;
+        }
+        self.enter_scene(events::place(ev.id));
+        self.pending = Some(ev);
+        self.phase = Phase::Event;
+        // 上一场的字幕不带进这一场；刚弹出的一瞬也不收点击，免得上一下的点击落进选项。
+        self.caption_until = 0.0;
+        ui::clear_caption();
+        self.ev_at = web_sys::window()
+            .and_then(|w| w.performance())
+            .map(|p| p.now())
+            .unwrap_or(0.0);
+        // 这一场开演时谁已经见过面；生面孔会先亮一张身份卡。
+        self.ev_step = 0;
+        self.ev_known = self.cast_seen.clone();
+        for who in events::speakers(ev.id) {
+            if !self.cast_seen.contains(&who) {
+                self.cast_seen.push(who);
+            }
+        }
+        ui::show_event(ev, &self.city, &self.watch, 0, &self.ev_known);
+    }
+
+    fn dispatch(&mut self, id: &str, target: Option<usize>) {
+        let spec = watch::spec(id);
+        if self.watch.busy(spec.lane) {
+            self.say(Msg::new(Kind::Warn, format!("{}还没回来，且等一等。", spec.lane.word())));
+            self.dirty = true;
+            return;
+        }
+        match self.city.issue_order(id, target) {
+            Ok(ticket) => {
+                self.watch.issue(spec.lane, spec.hours, Work::Order(ticket));
+                self.say(Msg::new(Kind::Info, format!("{}领差：{}。约{}小时回报。", spec.lane.word(), ticket.def.name, spec.hours)));
+            }
+            Err(r) => self.say(Msg::new(Kind::Warn, r)),
+        }
+        self.dirty = true;
+    }
+
+    fn attend(&mut self, task: Task, now: f64) {
+        if self.phase != Phase::Plan || self.draft.is_some() || self.council.is_some() || self.neighbors_open
+            || task.place() != self.scene_to as u8 || self.watch.busy(Lane::Magistrate) {
+            return;
+        }
+        if let Err(reason) = self.desk.begin(task, &mut self.city) {
+            self.say(Msg::new(Kind::Warn, reason));
+            self.dirty = true;
+            return;
+        }
+        let bank = task.bank().map_or("", |i| game::SEC_NAMES[i]);
+        self.watch.issue(Lane::Magistrate, task.hours(), Work::Personal(task));
+        self.say(Msg::new(Kind::Info,
+            format!("知县亲办：{}{}，约{}小时见分晓。", task.name(), bank, task.hours())));
+        self.manual_scene = Some(task.place());
+        self.running = true;
+        self.pace = now + 850.0;
+        self.dirty = true;
+    }
+
+    fn sweep(&mut self, now: f64) {
+        if self.phase != Phase::Plan || self.draft.is_some() || self.council.is_some() || self.neighbors_open { return; }
+        self.running = false;
+        // 长候最多推到子正，回报、洪峰与进场对白均会截停。
+        for _ in 0..24 {
+            if self.step_hour(now) || self.phase != Phase::Plan { break; }
+        }
+    }
+
+    fn county_reports(&mut self) -> bool {
+        let notes = self.story.tick(&mut self.city, self.watch.time);
+        let arrived = !notes.is_empty();
+        for note in notes { self.say(note); }
+        arrived
+    }
+
+    /// 走一格；碰到需要停下来看的事就返回 true。
+    fn step_hour(&mut self, now: f64) -> bool {
+        let gate_active = self.phase == Phase::Gate && self.gate.as_ref().is_some_and(|op| !op.finished);
+        if !(self.phase == Phase::Plan || gate_active) || self.draft.is_some() || self.council.is_some() || self.neighbors_open || county_ui::is_open() { return true; }
+        if let Some(journal) = &mut self.journal { journal.entries.push(progress::Entry::Hour); }
+        let ready = self.watch.tick();
+        let hour = self.watch.hour();
+        if !gate_active && self.manual_scene.is_none() {
+            // 城主的这一天：夜坐衙、晨巡堤、午升堂、暮入市、夜守堤。
+            let want = match hour {
+                0..=5 => 1,
+                6..=9 => 0,
+                10..=14 => 1,
+                15..=18 => 2,
+                _ => 0,
+            };
+            self.enter_scene(want);
+        }
+        let mut news = !ready.is_empty() || hour == 0;
+        if self.city.day == 12 && hour == 8 {
+            let note = Msg::new(Kind::Warn, "南门来报：17时要用船。堤上可以先把砖移到近埠，赶在天黑前省一趟水路。");
+            self.file(folio::Receipt {
+                title: "南门备船", plate: folio::event("xiangfu_gate"), time: self.watch.time,
+                decision: None, status: "来报", note: note.text.clone(), changes: Vec::new(), dispatched: None, source: "", case_id: None,
+            });
+            self.say(note);
+            self.running = false;
+            news = true;
+        }
+        let before_water = folio::Snapshot::take(&self.city);
+        if let Some((m, crest)) = self.city.water_hour(hour) {
+            let title = if m.kind == Kind::Bad { "水逼堤顶" } else if crest { "洪峰抵城" } else { "塘报递到" };
+            self.file(folio::Receipt {
+                title, plate: folio::Plate(folio::Subject::River, "上游洪峰与沿城堤防"), time: self.watch.time,
+                decision: None, status: "水报", note: m.text.clone(), changes: before_water.changes(&self.city), dispatched: None, source: "", case_id: None,
+            });
+            self.say(m);
+            ui::caption(
+                if crest { "志桩陡涨" } else { "塘报递到" },
+                &format!("{:02}:00 · 上游水势", hour),
+            );
+            self.caption_until = now + 2200.0;
+            news = true;
+            self.running = false;
+        }
+        for job in ready {
+            if job.lane == Lane::Boat { self.vis_boat = 1.0; }
+            let before = folio::Snapshot::take(&self.city);
+            let same_day = job.start / 24 == self.watch.time / 24;
+            let old_relation = if let Work::NeighborAid(aid) = job.work {
+                self.city.neighbors.list[aid.county].relation
+            } else { 0.0 };
+            let msg = match job.work {
+                Work::Order(ticket) => self.city.finish_order(ticket),
+                Work::Gate(trip) => self.gate.as_mut().expect("船班属于南门抢险").land(trip, &mut self.city),
+                Work::GatePrep => {
+                    self.gate_ready = true;
+                    Msg::new(Kind::Good, "搬砖的回来了。砖已放在近埠，晚间运到门洞只需一个小时。")
+                }
+                Work::StoryOrder(id, _, i) => events::complete_reserved(&mut self.city, events::get(id), i),
+                Work::NeighborAid(aid) => neighbors::finish(&mut self.city, aid),
+                Work::Mouth(stage,count,_) => self.city.finish_mouth(stage,count),
+                Work::Personal(task) => self.desk.finish(task, &mut self.city, self.watch.time),
+                Work::CountyCase(id, index) => self.story.finish(id, index, &mut self.city, same_day),
+            };
+            if !same_day || matches!(job.work, Work::NeighborAid(_) | Work::StoryOrder(_, _, _)) {
+                self.city.labor += job.work.crew();
+            }
+            let outcome = msg.kind;
+            match job.work {
+                Work::Order(ticket) if ticket.def.id == "dike" => self.lead.dike = true,
+                Work::Order(ticket) if ticket.def.id == "report" => self.lead.report = true,
+                Work::Personal(Task::StoreGrain) if matches!(outcome, Kind::Good) => self.lead.store = true,
+                _ => {}
+            }
+            if let Work::Personal(task) = job.work { self.story.note_personal(task, outcome); }
+            match job.work {
+                Work::StoryOrder(id, _, index) => {
+                    let status = if matches!(outcome, Kind::Warn | Kind::Bad) { "未成" } else { "已办结" };
+                    self.conclude_receipt(folio::Receipt::event(events::get(id), self.watch.time, index,
+                        status, &msg, before.changes(&self.city)), job.receipt);
+                }
+                Work::NeighborAid(aid) => {
+                    let mut changes = before.changes(&self.city);
+                    let relation = (self.city.neighbors.list[aid.county].relation - old_relation).round();
+                    if relation != 0.0 { changes.push(("邻县关系", format!("{relation:+.0} 点"))); }
+                    let decision = if aid.half { "半应" } else { "全应" };
+                    let receipt = folio::neighbor_receipt(aid.county, folio::neighbor(aid.kind), self.watch.time, decision, &msg, changes);
+                    self.conclude_receipt(receipt, job.receipt);
+                }
+                Work::CountyCase(id, index) => {
+                    if let Some(case) = story::find(id) {
+                        let status = if matches!(self.story.state(case), Status::Done(_)) { "已验" } else { "回报" };
+                        self.conclude_receipt(folio::Receipt {
+                            title: case.title, plate: folio::case(id, case.exhibit), time: self.watch.time,
+                            decision: Some(case.options[index].label), status, note: msg.text.clone(),
+                            changes: before.changes(&self.city), dispatched: None, source: "", case_id: Some(id),
+                        }, job.receipt);
+                    }
+                }
+                Work::Mouth(_, _, _) => {
+                    self.file(folio::Receipt {
+                        title: "合龙回报", plate: folio::Plate(folio::Subject::River, "口门上的缆索、埽料与木签"),
+                        time: self.watch.time, decision: Some(job.name()), status: "回报",
+                        note: msg.text.clone(), changes: before.changes(&self.city), dispatched: None, source: "", case_id: None,
+                    });
+                }
+                _ => {}
+            }
+            self.say(msg);
+            if let Some(receipt) = self.accords.completed(&mut self.city, job.work, outcome) {
+                self.say(receipt);
+            }
+            ui::caption(job.name(), &format!("{:02}:00 · 回报", hour));
+            self.caption_until = now + 2000.0;
+            self.running = false;
+        }
+        if gate_active {
+            if let Some(op) = self.gate.as_mut() {
+                let updates = op.tick(&mut self.city, &mut self.watch);
+                let gate_receipt = op.finished.then(|| folio::gate_receipt(op, self.watch.time));
+                if !updates.is_empty() {
+                    self.running = false;
+                    news = true;
+                }
+                for m in updates { self.say(m); }
+                if let Some(receipt) = gate_receipt { self.file(receipt); }
+            }
+        }
+        let before_breach = folio::Snapshot::take(&self.city);
+        for m in self.city.river_risk() {
+            if m.kind == Kind::Big {
+                self.file(folio::Receipt {
+                    title: "河堤决口", plate: folio::Plate(folio::Subject::River, game::SEC_NAMES[self.city.breach_sec]),
+                    time: self.watch.time, decision: None, status: "急报", note: m.text.clone(),
+                    changes: before_breach.changes(&self.city), dispatched: None, source: "", case_id: None,
+                });
+                self.breach_fx = 1.0;
+                self.shake = 1.0;
+                self.flash = 0.9;
+                ui::caption("堤 决", &format!("{:02}:00", hour));
+                self.caption_until = now + 2600.0;
+                news = true;
+                self.running = false;
+            }
+            self.say(m);
+        }
+        if hour == 0 && self.city.ending.is_none() {
+            for note in self.accords.close_due(&mut self.city) { self.say(note); }
+            let (settlement, withheld) = self.city.settle_day();
+            for note in settlement { self.say(note); }
+            let last_night = self.city.day >= game::DAYS;
+            let next_day = self.city.day + 1;
+            let old_crew = self.city.labor;
+            let letters = neighbors::tick_at(&mut self.city, next_day, !last_night);
+            let incoming_crew = self.city.labor - old_crew;
+            if !letters.is_empty() {
+                for m in letters { self.say(m); }
+                self.running = false;
+                news = true;
+            }
+            self.county_reports();
+            self.city.check_outcome(last_night);
+            if self.city.ending.is_none() {
+                self.city.advance_day(withheld, self.watch.occupied_crew(), incoming_crew);
+                self.story.morning_roll(&mut self.city);
+            }
+        }
+        self.city.check_outcome(false);
+        if !self.finish_if_ended() && !gate_active {
+            if self.county_reports() {
+                self.running = false;
+                news = true;
+            }
+            self.city.check_outcome(false);
+            if !self.finish_if_ended() {
+                if let Some(ev) = self.next_event(hour) {
+                    self.present(ev);
+                    news = true;
+                }
+            }
+        }
+        self.lead_notes();
+        if self.coach() { news = true; }
+        self.dirty = true;
+        news
+    }
+
+    fn finish_if_ended(&mut self) -> bool {
+        let Some(ending) = self.city.ending.as_ref() else { return false; };
+        if self.phase != Phase::Over {
+            self.phase = Phase::Over;
+            self.running = false;
+            self.pending = None;
+            self.gate = None;
+            ui::show_gate(false);
+            ui::ending(&self.city, ending, &self.accords, &self.story);
+            self.dirty = true;
+        }
+        true
+    }
+
+    /// 头七日任务条：每件只判一次，全部从已有的差务状态里读。
+    fn lead_done(&self, i: usize) -> bool {
+        match i {
+            0 => self.lead.dike || self.desk.braced.iter().any(|d| *d > 0),
+            1 => self.desk.counted > 0,
+            2 => self.desk.visited > 0,
+            3 => self.lead.council,
+            4 => self.lead.report,
+            5 => self.lead.store || self.desk.reserve > 0.0,
+            6 => self.accords.active.iter().any(|p| p.is_some())
+                || self.accords.kept + self.accords.broken > 0,
+            _ => false,
+        }
+    }
+
+    /// 办成一件，师爷只补一句「它后面什么时候用得上」，不拦时间。
+    fn lead_notes(&mut self) {
+        if self.phase != Phase::Plan || self.tut.is_some() { return; }
+        for (i, &(id, text)) in LEAD_TIPS.iter().enumerate() {
+            if self.lead_done(i) && !self.tips.contains(&id) {
+                self.tips.push(id);
+                self.say(Msg::new(Kind::Info, text));
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// 只在第一次撞见时提一句，把孤立的数值说成可办的事。
+    fn coach(&mut self) -> bool {
+        if self.phase != Phase::Plan || self.tut.is_some() || self.pending.is_some() { return false; }
+        let day = self.city.day;
+        let price = self.city.price;
+        let plague = self.city.plague;
+        let grain = self.city.grain;
+        let need = self.city.daily_grain_need();
+        let court = self.city.court;
+        let hazard = self.city.sections.iter().map(|s| s.hazard).fold(0.0, f64::max);
+        let mut top = 0;
+        let mut low = 0;
+        for i in 1..self.city.factions.len() {
+            if self.city.factions[i].value > self.city.factions[top].value { top = i; }
+            if self.city.factions[i].value < self.city.factions[low].value { low = i; }
+        }
+        let spread = self.city.factions[top].value - self.city.factions[low].value;
+        let margin = self.city.bank_clearance(self.city.critical_bank());
+        let breach = self.city.breach;
+        let broken = self.accords.broken;
+        let seen = |tips: &[&'static str], id: &str| tips.iter().any(|t| *t == id);
+        let pick: Option<(&'static str, &'static str)> = if breach > 0 && !seen(&self.tips, "breach") {
+            Some(("breach", "师爷：口门既开，先定河势。定了河势才谈堵口：挂缆、巡堤验漏、填漏压实，一步不能省。秸料按垛算，料价随米价走。"))
+        } else if margin < 0.7 && !seen(&self.tips, "water") {
+            Some(("water", if margin < 0.55 {
+                "师爷：水上得比预想快。汛情栏右首写着距堤顶还剩几尺——那几尺没了，就是漫顶。"
+            } else {
+                "师爷：水离堤顶不到七尺了。别只看今天，按这个雨势，再过几日就要贴顶。"
+            }))
+        } else if price >= 0.72 && !seen(&self.tips, "price") {
+            Some(("price", "师爷：米价上了七钱，民心会一天天往下磨。开仓平粜能压价，也会得罪商贾；籴粮反倒把价再抬起来。"))
+        } else if plague >= 30.0 && !seen(&self.tips, "plague") {
+            Some(("plague", "师爷：疫气上了三十。洪水、饥荒、棚户拥挤都会添疫；施药、掩骼、分棚错队能压住。疫气重了，商税也收不上。"))
+        } else if grain < need * 10.0 && !seen(&self.tips, "grain") {
+            Some(("grain", "师爷：仓粮只够十日了。可在市井籴粮，或劝分富户；粮一尽，就要出饿殍。"))
+        } else if court <= 42.0 && !seen(&self.tips, "court") {
+            Some(("court", "师爷：朝誉已低。报灾请赈、输粟助漕都能补；若低于十五，弹章一到，不等决口就要罢官。"))
+        } else if day >= 20 && self.city.court_last == 0 && !seen(&self.tips, "session") {
+            Some(("session", "师爷：今日是五方堂议之期。府库只够顾一边，今日偏向谁，另一边都记着。"))
+        } else if self.city.neighbors.pending() > 0 && !seen(&self.tips, "neighbor") {
+            Some(("neighbor", "师爷：邻县簿里有信等着覆。陈留要水报，封丘要夫料，中牟往这边送人。三日不回，就当辞了——辞了也记在邻封的公文里。"))
+        } else if day >= 3 && hazard > 0.30 && !seen(&self.tips, "hazard") {
+            Some(("hazard", "师爷：堤下若有闷响、堤脚冒浑水，别只当寻常渗水。派河工巡堤，或亲自去勘——隐患不查，迟早成决口。"))
+        } else if (3..=6).contains(&day) && self.desk.counted == 0 && !seen(&self.tips, "lead-hint") {
+            Some(("lead-hint", "师爷：这几天只盯着堤。衙内还没点过仓——不知道仓里够几夜，往后调粮、立约、平粜都是空谈。左边「到任头七日」那几件，点一下就能去办。"))
+        } else if day >= 12 && spread >= 20.0 && self.city.factions[top].value >= 62.0
+            && self.city.factions[low].value <= 45.0 && !seen(&self.tips, "power") {
+            Some(("power", "师爷：五方的秤已经歪了。势盛的一方会自己找上门来压另一方；要么扶一把弱的，要么早做打算。"))
+        } else if broken > 0 && !seen(&self.tips, "broken") {
+            Some(("broken", "师爷：上一约失期，对方记了怨。讨人情或赔礼都能缓，但人情只有几份，用一次少一次。"))
+        } else if day >= 90 && !seen(&self.tips, "end") {
+            Some(("end", "师爷：百日将满。决口两次、民变、城空、罢官，都会在期满前先收场；撑到最后，才论完城、守城。"))
+        } else {
+            None
+        };
+        let Some((id, text)) = pick else { return false; };
+        self.tips.push(id);
+        self.say(Msg::new(Kind::Info, text));
+        self.running = false;
+        true
+    }
+
+    fn next_event(&mut self, hour: u32) -> Option<&'static EventDef> {
+        if self.city.breach > 0 && !self.city.river_decided {
+            return Some(events::river_event());
+        }
+        if hour >= watch::schedule(self.city.day) {
+            if let Some(ev) = events::scripted(self.city.day) {
+                if !self.fired.contains(&ev.id) { return Some(ev); }
+            }
+        }
+        if hour >= 3 {
+            if let Some(ev) = events::followup(&mut self.city) { return Some(ev); }
+        }
+        if hour == 10 && self.city.day >= self.city.audit_day { return Some(events::censor_event()); }
+        if hour == 11 {
+            if let Some(ev) = events::court_call(&self.city, &self.fired) { return Some(ev); }
+        }
+        if hour >= 11 && self.city.day % 20 == 0 && self.city.day > self.city.court_last {
+            return Some(events::court_session());
+        }
+        if hour == 13 {
+            if let Some(ev) = events::faction_event(&self.city, &self.fired) { return Some(ev); }
+        }
+        if hour == 12 {
+            if let Some(ev) = events::power_event(&self.city, &self.fired) {
+                let slot = match ev.id {
+                    "power_gentry_refugee" => Some(0),
+                    "power_merchant_farmer" => Some(1),
+                    "power_labor_gentry" => Some(2),
+                    _ => None,
+                };
+                if let Some(i) = slot { self.city.power_done[i] = true; }
+                self.city.polity.power_due = self.city.day + 12;
+                return Some(ev);
+            }
+        }
+        if hour == 15 && self.city.day < game::DAYS && self.city.rng.chance(0.42) {
+            let cands = events::candidates(self.city.day, &self.fired);
+            if !cands.is_empty() {
+                let i = (self.city.rng.next_f() * cands.len() as f64) as usize;
+                return Some(cands[i.min(cands.len() - 1)]);
+            }
+        }
+        None
+    }
+}
+
+fn game_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
+fn saved_campaign() -> Option<String> {
+    game_storage()?.get_item(progress::KEY).ok().flatten()
+}
+
+fn show_title(confirm_new: bool, message: &str) {
+    let raw = saved_campaign();
+    let resume = raw.as_deref().and_then(progress::Journal::decode).map(|entry| (entry.day, entry.time));
+    let note = if !message.is_empty() { message }
+        else if confirm_new { "另开一局会替换本浏览器里的正局存档。" }
+        else if raw.is_some() && resume.is_none() { "现有存档无法读取。" }
+        else { "" };
+    ui::intro(resume, confirm_new, note);
+}
+
+fn resume_campaign(app: &Rc<RefCell<App>>) {
+    let Some(raw) = saved_campaign() else { show_title(false, "本浏览器里暂无正局存档。"); return; };
+    let Some(journal) = progress::Journal::decode(&raw) else { show_title(false, "现有存档无法读取。"); return; };
+    {
+        let mut app = app.borrow_mut();
+        app.replaying = true;
+        ui::suppress_replay_render(true);
+        app.start_run(Some(journal.seed));
+    }
+    for entry in &journal.entries {
+        match entry {
+            progress::Entry::Hour => { app.borrow_mut().step_hour(0.0); }
+            progress::Entry::Action { name, id, index } => handle_action(app, name, id, *index, 0.0),
+        }
+    }
+    let mut app = app.borrow_mut();
+    app.replaying = false;
+    ui::suppress_replay_render(false);
+    if app.watch.time != journal.time || app.city.day != journal.day || app.campaign_signature() != journal.signature {
+        app.reset_run(None);
+        app.phase = Phase::Intro;
+        show_title(false, "未能完整复原这一局，原存档仍保存在本浏览器。");
+        return;
+    }
+    app.written_entries = Some(journal.entries.len());
+    app.saved_raw = Some(raw);
+    app.journal = Some(journal);
+    app.running = false;
+    app.dirty = true;
+    app.scene_from = app.scene_to;
+    app.scene_t = 1.0;
+    app.caption_until = 0.0;
+    app.ev_at = 0.0;
+    ui::hide_veil();
+    ui::clear_caption();
+    ui::set_place(app.scene_to as u8);
+    if let Some(index) = app.latest_receipt { app.mark_receipt(index); }
+    match app.phase {
+        Phase::Event => {
+            if let Some(event) = app.pending {
+                ui::show_event(event, &app.city, &app.watch, 0, &app.ev_known);
+                if app.ev_step > 0 { ui::show_event(event, &app.city, &app.watch, app.ev_step, &app.ev_known); }
+            }
+        }
+        Phase::Gate => ui::show_gate(true),
+        Phase::Over => {
+            if let Some(outcome) = app.city.ending.as_ref() {
+                ui::ending(&app.city, outcome, &app.accords, &app.story);
+            }
+        }
+        Phase::Plan => {
+            if let Some(case) = app.story.selected.and_then(story::find) {
+                county_ui::scene(&app.story, case, &app.city, &app.watch);
+            }
+        }
+        Phase::Intro => show_title(false, ""),
+    }
+    if let Some(tutorial) = app.tut { ui::tutorial(tutorial); }
+}
+
+fn handle(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64) {
+    match act {
+        "resume" => { resume_campaign(app); return; }
+        "start" if saved_campaign().is_some() => { show_title(true, ""); return; }
+        "start" | "new-run" | "restart" => { app.borrow_mut().begin_campaign(); return; }
+        _ => {}
+    }
+    {
+        let a = app.borrow();
+        if matches!(act, "opt" | "dlgnext") && now - a.ev_at < 260.0 { return; }
+    }
+    handle_action(app, act, id, i, now);
+    let mut a = app.borrow_mut();
+    if progress::recordable(act) {
+        if let Some(journal) = &mut a.journal {
+            journal.entries.push(progress::Entry::Action { name: act.into(), id: id.into(), index: i });
+        }
+    }
+    a.save_campaign();
+}
+
+fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64) {
+    let mut a = app.borrow_mut();
+    match act {
+        "demo" => a.start_demo(),
+        "gate-demo" => a.start_gate_demo(),
+        "personal" => {
+            if let Some(task) = Task::from_action(id, i) {
+                a.attend(task, now);
+            }
+        }
+        "county-open" => {
+            if a.phase != Phase::Plan { return; }
+            let Some(case) = story::find(i) else { return; };
+            if !matches!(a.story.state(case), Status::Open { .. }) { return; }
+            a.running = false;
+            a.draft = None;
+            a.council = None;
+            a.manual_scene = Some(case.place);
+            a.enter_scene(case.place);
+            a.story.selected = Some(i);
+            a.dirty = true;
+            county_ui::scene(&a.story, case, &a.city, &a.watch);
+        }
+        "county-inspect" => {
+            if a.story.selected != Some(i) { return; }
+            let Some(case) = story::find(i) else { return; };
+            a.story.inspect(case);
+            county_ui::scene(&a.story, case, &a.city, &a.watch);
+        }
+        "county-choose" => {
+            if a.phase != Phase::Plan { return; }
+            let Some(case) = id.parse::<usize>().ok().filter(|id| a.story.selected == Some(*id)).and_then(story::find) else { return; };
+            let before = folio::Snapshot::take(&a.city);
+            let App { story, city, watch, .. } = &mut *a;
+            match story.start(case, i, city, watch) {
+                Ok(note) => {
+                    let receipt = folio::Receipt {
+                        title: case.title, plate: folio::case(case.id, case.exhibit), time: a.watch.time,
+                        decision: Some(case.options[i].label), status: "在办", note: note.text.clone(),
+                        changes: before.changes(&a.city), dispatched: None, source: "", case_id: Some(case.id),
+                    };
+                    let index = a.file(receipt);
+                    a.watch.link_receipt(case.options[i].lane, index);
+                    county_ui::close();
+                    a.say(note);
+                    a.running = true;
+                    a.pace = now + 850.0;
+                }
+                Err(_) => county_ui::scene(story, case, city, watch),
+            }
+            a.dirty = true;
+        }
+        "county-book" | "folio-latest" | "gate-folio" => {
+            let gate_done = act == "gate-folio" && a.phase == Phase::Gate
+                && a.gate.as_ref().is_some_and(|op| op.finished);
+            if !matches!(a.phase, Phase::Plan | Phase::Over) && !gate_done { return; }
+            let focus = match act {
+                "folio-latest" => a.latest_receipt,
+                "gate-folio" => a.receipts.iter().rposition(|r| r.title == "南门抢险" && r.status == "结报"),
+                "county-book" if id == "first-case" => {
+                    let index = a.receipts.iter().rposition(|r| r.case_id == Some(1));
+                    if index.is_some() && !a.tips.contains(&"first-case-receipt") {
+                        a.tips.push("first-case-receipt");
+                    }
+                    index
+                }
+                _ => None,
+            };
+            a.running = false;
+            a.story.selected = None;
+            if let Some(button) = ui::el("county-book-launch") {
+                let _ = button.remove_attribute("data-new");
+                let _ = button.set_attribute("title", "回执：批示、结报与工料对照");
+            }
+            county_ui::book(&a.story, &a.receipts, focus);
+            a.dirty = true;
+        }
+        "county-archive" => {
+            if a.phase != Phase::Plan { return; }
+            a.running = false;
+            a.story.selected = None;
+            a.dirty = true;
+        }
+        "county-close" => {
+            a.story.selected = None;
+            county_ui::close();
+        }
+        "gate-prep" => {
+            if a.phase != Phase::Plan || a.city.day != 12 || a.gate_ready || a.draft.is_some() { return; }
+            if a.watch.hour() + gate::PREP_HOURS > gate::OPEN || a.watch.busy(Lane::Dike)
+                || a.city.ap == 0 || gate::shortfall(&a.city, gate::PREP_COST).is_some() { return; }
+            a.running = false;
+            a.city.ap -= 1;
+            a.city.apply(&gate::PREP_COST);
+            a.watch.issue(Lane::Dike, gate::PREP_HOURS, Work::GatePrep);
+            a.say(Msg::new(Kind::Info, "老杜领人先搬砖，三个小时后回报。"));
+            a.dirty = true;
+        }
+        "gate-place" => {
+            let App { city, watch, gate, .. } = &mut *a;
+            if let Some(m) = gate.as_mut().and_then(|op| op.dispatch(i, city, watch)) {
+                a.running = false;
+                a.say(m);
+                a.dirty = true;
+            }
+        }
+        "gate-hour" => {
+            if a.phase != Phase::Gate { return; }
+            a.running = false;
+            a.step_hour(now);
+        }
+        "gate-flow" => {
+            if !a.gate.as_ref().is_some_and(|op| !op.finished) { return; }
+            a.running = !a.running;
+            a.pace = now + 1050.0;
+            a.dirty = true;
+        }
+        "gate-end" => {
+            if !a.gate.as_ref().is_some_and(|op| op.finished) { return; }
+            let trial = a.gate.take().is_some_and(|op| op.trial);
+            ui::show_gate(false);
+            if trial {
+                a.phase = Phase::Intro;
+                show_title(false, "");
+            } else {
+                a.phase = Phase::Plan;
+                a.dirty = true;
+            }
+        }
+        "mouth-work" => {
+            if a.phase != Phase::Plan || a.draft.is_some() || a.watch.busy(Lane::Dike) { return; }
+            a.running=false;
+            if a.city.mouth==1 { a.dispatch("inspect",None); }
+            else {
+                let bank=a.city.breach_sec;
+                match a.city.start_mouth() {
+                    Ok((stage,count,h)) => {
+                        a.watch.issue(Lane::Dike,h,Work::Mouth(stage,count,bank));
+                        a.say(Msg::new(Kind::Info, if stage==0 {"河工把秸料抬下堤，先找下缆的地方。"} else {"沿木签一处处往下填料。老杜叫人且不要撤船。"}));
+                    }
+                    Err(r)=>a.say(Msg::new(Kind::Warn,r)),
+                }
+            }
+            a.dirty=true;
+        }
+        "end" => { a.sweep(now); }
+        "hour" => {
+            a.running = false;
+            a.step_hour(now);
+        }
+        "scene" | "guide-personal" => {
+            a.draft = None;
+            a.council = None;
+            a.neighbors_open = false;
+            a.manual_scene = Some(i as u8);
+            a.enter_scene(i as u8);
+            if act == "guide-personal" {
+                a.running = false;
+                ui::open_personal(id);
+            }
+            a.dirty = true;
+        }
+        "autoplay" => {
+            if a.phase == Phase::Plan && a.draft.is_none() && a.council.is_none() && !a.neighbors_open {
+                a.running = !a.running;
+                a.pace = now + 850.0;
+                a.dirty = true;
+            }
+        }
+        "order-draft" | "field-dike" | "guide-order" => {
+            if a.phase != Phase::Plan { return; }
+            if act == "guide-order" && i >= 3 { return; }
+            let put_on_map = act == "field-dike" && id == "guide";
+            let place = if act == "guide-order" { i as u8 }
+                else if put_on_map { 0 } else { a.scene_to as u8 };
+            let (order, bank) = if act == "field-dike" {
+                if place != 0 || i >= game::SEC_NAMES.len() { return; }
+                (game::ORDERS.iter().find(|order| order.id == "dike"), Some(i))
+            } else {
+                (ui::order_at(place, id), None)
+            };
+            let Some(order) = order else { return; };
+            a.council = None;
+            if act == "guide-order" || put_on_map {
+                a.neighbors_open = false;
+                a.manual_scene = Some(place);
+                a.enter_scene(place);
+            }
+            a.running = false;
+            a.draft = Some(ui::Draft { order, bank });
+            a.dirty = true;
+        }
+        "council" => {
+            if a.phase != Phase::Plan || i >= SIDES.len() { return; }
+            a.running = false;
+            a.draft = None;
+            a.neighbors_open = false;
+            a.council = Some(i);
+            a.lead.council = true;
+            a.manual_scene = Some(1);
+            a.enter_scene(1);
+            a.dirty = true;
+        }
+        // 邻县簿：三家各有来信、关系与上次往来，回信即动朝誉。
+        "neighbors" => {
+            if a.phase != Phase::Plan { return; }
+            a.running = false;
+            a.draft = None;
+            a.council = None;
+            a.neighbors_open = !a.neighbors_open;
+            a.dirty = true;
+        }
+        "nb-full" => { if a.phase == Phase::Plan { a.neighbor_answer(i, "全应"); a.dirty = true; } }
+        "nb-half" => { if a.phase == Phase::Plan { a.neighbor_answer(i, "半应"); a.dirty = true; } }
+        "nb-argue" => { if a.phase == Phase::Plan { a.neighbor_answer(i, "申辩"); a.dirty = true; } }
+        "nb-admit" => { if a.phase == Phase::Plan { a.neighbor_answer(i, "认了"); a.dirty = true; } }
+        "nb-refuse" => { if a.phase == Phase::Plan { a.neighbor_answer(i, "辞"); a.dirty = true; } }
+        "nb-close" => {
+            a.neighbors_open = false;
+            a.dirty = true;
+        }
+        // 头七日任务条点一项，直接带去办事的地方；只换景，不替玩家落印。
+        "lead-go" => {
+            if a.phase != Phase::Plan || a.draft.is_some() || a.council.is_some()
+                || (id == "guide" && a.neighbors_open) { return; }
+            a.running = false;
+            match i {
+                3 | 6 => {
+                    a.council = Some(0);
+                    a.lead.council = true;
+                    a.manual_scene = Some(1);
+                    a.enter_scene(1);
+                }
+                0 if id == "guide" => {
+                    a.manual_scene = Some(0);
+                    a.enter_scene(0);
+                    if let Some(order) = game::ORDERS.iter().find(|order| order.id == "dike") {
+                        a.draft = Some(ui::Draft { order, bank: Some(a.city.critical_bank()) });
+                    }
+                }
+                4 if id == "guide" => {
+                    a.manual_scene = Some(1);
+                    a.enter_scene(1);
+                    if let Some(order) = ui::order_at(1, "report") {
+                        a.draft = Some(ui::Draft { order, bank: None });
+                    }
+                }
+                1 | 4 | 5 => {
+                    a.manual_scene = Some(1);
+                    a.enter_scene(1);
+                    ui::open_personal(if id == "guide" { if i == 1 { "count" } else { "store" } } else { "" });
+                }
+                2 => {
+                    a.manual_scene = Some(2);
+                    a.enter_scene(2);
+                    ui::open_personal(if id == "guide" { "visit" } else { "" });
+                }
+                _ => {
+                    a.manual_scene = Some(0);
+                    a.enter_scene(0);
+                }
+            }
+            a.dirty = true;
+        }
+        "council-close" => {
+            a.council = None;
+            a.dirty = true;
+        }
+        "accord-sign" => {
+            if a.phase != Phase::Plan { return; }
+            if let Some(side) = a.council {
+                let app = &mut *a;
+                match app.accords.sign(&mut app.city, side) {
+                    Ok(note) => app.say(note),
+                    Err(reason) => app.say(Msg::new(Kind::Warn, reason)),
+                }
+                a.dirty = true;
+            }
+        }
+        "favor" => {
+            if a.phase != Phase::Plan { return; }
+            a.running = false;
+            match a.city.call_favor(id) {
+                Ok(m) => a.say(m),
+                Err(r) => a.say(Msg::new(Kind::Warn, r)),
+            }
+            a.dirty = true;
+        }
+        "order-stamp" => {
+            if a.phase != Phase::Plan { return; }
+            if let Some(draft) = a.draft.take() {
+                a.dispatch(draft.order.id, draft.bank);
+            }
+        }
+        "order-cancel" => {
+            a.draft = None;
+            a.dirty = true;
+        }
+        "opt" => {
+            if let Some(ev) = a.pending {
+                let before = folio::Snapshot::take(&a.city);
+                let status;
+                let note;
+                let mut lane = None;
+                if i == ev.opts.len() && events::cannot_answer(&a.city, ev, &a.watch) {
+                    note = events::defer(&mut a.city,ev);
+                    status = "暂缓";
+                } else if i < ev.opts.len() && events::option_lack(&a.city, ev, i, &a.watch).is_none() {
+                    if let Some((work_lane, hours, name)) = events::work(ev, i) {
+                        events::reserve(&mut a.city,&ev.opts[i]);
+                        a.watch.issue(work_lane, hours, Work::StoryOrder(ev.id, name, i));
+                        note = Msg::new(Kind::Info, format!("{}领差：{name}，约{hours}小时回报。", work_lane.word()));
+                        status = "在办";
+                        lane = Some(work_lane);
+                    } else {
+                        note = events::choose(&mut a.city,ev,i);
+                        status = "已批";
+                    }
+                } else { return; }
+                let changes = before.changes(&a.city);
+                let time = a.watch.time;
+                let index = a.file(folio::Receipt::event(ev, time, i, status, &note, changes));
+                if let Some(lane) = lane { a.watch.link_receipt(lane, index); }
+                a.say(note);
+                a.pending=None;
+                a.draft = None;
+                a.phase=Phase::Plan;
+                ui::hide_event();
+                a.maybe_tutorial();
+                a.dirty=true;
+            }
+        }
+        "dlgnext" => {
+            if a.phase != Phase::Event { return; }
+            if let Some(ev) = a.pending {
+                let total = events::beats(ev.id, &a.ev_known).len();
+                if a.ev_step < total {
+                    a.ev_step += 1;
+                    ui::show_event(ev, &a.city, &a.watch, a.ev_step, &a.ev_known);
+                    a.dirty = true;
+                }
+            }
+        }
+        "dlgskip" => {
+            if a.phase != Phase::Event { return; }
+            if let Some(ev) = a.pending {
+                for who in events::speakers(ev.id) {
+                    if !a.ev_known.contains(&who) {
+                        a.ev_known.push(who);
+                    }
+                }
+                a.ev_step = events::beats(ev.id, &a.ev_known).len();
+                ui::show_event(ev, &a.city, &a.watch, a.ev_step, &a.ev_known);
+                a.dirty = true;
+            }
+        }
+        "cast" => {
+            if !id.is_empty() {
+                ui::show_cast(id);
+            }
+        }
+        "castclose" => ui::hide_cast(),
+        "tutopen" => {
+            // 剧情弹窗之上也能查：新手最想问“这词什么意思”的时候，往往正是开场戏里。
+            if matches!(a.phase, Phase::Plan | Phase::Intro | Phase::Event) {
+                a.running = false;
+                a.draft = None;
+                a.council = None;
+                a.tut = Some(0);
+                ui::tutorial(0);
+                a.dirty = true;
+            }
+        }
+        "tutnext" => {
+            if let Some(step) = a.tut {
+                if step + 1 >= ui::TUT_STEPS {
+                    a.end_tutorial();
+                } else {
+                    a.tut = Some(step + 1);
+                    ui::tutorial(step + 1);
+                }
+            }
+        }
+        "tutdone" => {
+            if a.tut.is_some() {
+                a.end_tutorial();
+            }
+        }
+        _ => {}
+    }
+    if a.phase == Phase::Plan {
+        a.city.check_outcome(false);
+        a.finish_if_ended();
+    }
+    a.lead_notes();
+}
+
+fn tut_seen() -> bool {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item("bairishui.tut.v13").ok().flatten())
+        .is_some()
+}
+
+fn tut_mark() {
+    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = s.set_item("bairishui.tut.v13", "1");
+    }
+}
+
+async fn start() -> App {
+    let window = web_sys::window().unwrap();
+    let canvas: HtmlCanvasElement = window
+        .document()
+        .unwrap()
+        .get_element_by_id("game")
+        .unwrap()
+        .dyn_into()
+        .unwrap();
+
+    let instance = wgpu::util::new_instance_with_webgpu_detection(wgpu::InstanceDescriptor::new_without_display_handle()).await;
+    let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())).unwrap();
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() })
+        .await
+        .expect("no WebGPU or WebGL 2 adapter");
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let scene = Scene::new(surface, &device, &adapter);
+    let seed = (window.performance().map(|p| p.now()).unwrap_or(1.0) as u64) as u32 | 1;
+    let last_ms = window.performance().map(|p| p.now()).unwrap_or(0.0);
+
+    App {
+        canvas,
+        device,
+        queue,
+        scene,
+        t: 0.0,
+        last_ms,
+        city: City::new(seed),
+        seed,
+        log: Vec::new(),
+        receipts: Vec::new(),
+        latest_receipt: None,
+        journal: None,
+        saved_raw: None,
+        written_entries: None,
+        replaying: false,
+        fired: Vec::new(),
+        pending: None,
+        phase: Phase::Intro,
+        draft: None,
+        council: None,
+        neighbors_open: false,
+        dirty: true,
+        vis_rain: 0.5,
+        vis_water: 0.64,
+        flash: 0.0,
+        breach_fx: 0.0,
+        shake: 0.0,
+        caption_until: 0.0,
+        ev_at: 0.0,
+        watch: Watch::new(),
+        desk: Desk::default(),
+        lead: Lead::default(),
+        accords: Accords::default(),
+        story: Story::default(),
+        running: false,
+        pace: 0.0,
+        vis_light: 0.25,
+        vis_boat: 0.0,
+        vis_oar: 0.0,
+        scene_from: 0.0,
+        scene_to: 0.0,
+        scene_t: 1.0,
+        manual_scene: None,
+        tut: None,
+        gate: None,
+        gate_ready: false,
+        ev_step: 0,
+        ev_known: Vec::new(),
+        cast_seen: Vec::new(),
+        tips: Vec::new(),
+    }
+}
+
+fn main() {
+    console_error_panic_hook::set_once();
+    wasm_bindgen_futures::spawn_local(async {
+        let app = Rc::new(RefCell::new(start().await));
+        show_title(false, "");
+        { let a = app.borrow(); ui::render(&a.city, &a.watch, &[], false, 0, None, false, &a.accords, None, false); }
+        if let Some(panel) = ui::el("county-case") {
+            let app = app.clone();
+            let on_cancel = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+                e.prevent_default();
+                handle(&app, "county-close", "", 0, 0.0);
+            });
+            let _ = panel.add_event_listener_with_callback("cancel", on_cancel.as_ref().unchecked_ref());
+            on_cancel.forget();
+        }
+
+        // 点击：按钮都带 data-act。
+        {
+            let app = app.clone();
+            let on_click = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+                let Some(target) = e.target() else { return };
+                let Ok(node) = target.dyn_into::<web_sys::Element>() else { return };
+                let Ok(Some(a)) = node.closest("[data-act]") else { return };
+                let act = a.get_attribute("data-act").unwrap_or_default();
+                let id = a.get_attribute("data-id").unwrap_or_default();
+                let i = a.get_attribute("data-i").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+                let now = web_sys::window()
+                    .and_then(|w| w.performance())
+                    .map(|p| p.now())
+                    .unwrap_or(0.0);
+                handle(&app, &act, &id, i, now);
+            });
+            web_sys::window()
+                .unwrap()
+                .document()
+                .unwrap()
+                .add_event_listener_with_callback("click", on_click.as_ref().unchecked_ref())
+                .unwrap();
+            on_click.forget();
+        }
+
+        // 空格 / 回车：把对白往下推一拍。焦点在按钮或星图上时不动。
+        {
+            let app = app.clone();
+            let on_key = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
+                let key = e.key();
+                if key == "Escape" {
+                    let pop = web_sys::window()
+                        .and_then(|w| w.document())
+                        .is_some_and(|d| {
+                            d.get_element_by_id("cast-pop")
+                                .is_some_and(|p| !p.class_list().contains("hidden"))
+                        });
+                    if pop {
+                        ui::hide_cast();
+                        e.prevent_default();
+                    }
+                    return;
+                }
+                if (key != " " && key != "Enter") || e.repeat() { return; }
+                let on_control = e
+                    .target()
+                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                    .is_some_and(|n| n.closest("button, a, input, textarea, select").ok().flatten().is_some());
+                let read_open = web_sys::window()
+                    .and_then(|w| w.document())
+                    .is_some_and(|d| {
+                        let map = d
+                            .get_element_by_id("glossary")
+                            .is_some_and(|g| g.has_attribute("open"));
+                        let note = d
+                            .get_element_by_id("glossary-note")
+                            .is_some_and(|n| !n.has_attribute("hidden"));
+                        let cast = d
+                            .get_element_by_id("cast-pop")
+                            .is_some_and(|c| !c.has_attribute("hidden"));
+                        map || note || cast
+                    });
+                if on_control || read_open { return; }
+                let event_open = {
+                    let a = app.borrow();
+                    a.phase == Phase::Event && a.pending.is_some()
+                };
+                if !event_open { return; }
+                e.prevent_default();
+                let now = web_sys::window()
+                    .and_then(|w| w.performance())
+                    .map(|p| p.now())
+                    .unwrap_or(0.0);
+                handle(&app, "dlgnext", "", 0, now);
+            });
+            web_sys::window()
+                .unwrap()
+                .document()
+                .unwrap()
+                .add_event_listener_with_callback("keydown", on_key.as_ref().unchecked_ref())
+                .unwrap();
+            on_key.forget();
+        }
+
+        let last_raf = Rc::new(RefCell::new(0.0f64));
+        let tick = Rc::new(RefCell::new(None::<Closure<dyn FnMut(f64)>>));
+        let next = tick.clone();
+        let a = app.clone();
+        let raf = last_raf.clone();
+        *tick.borrow_mut() = Some(Closure::new(move |now_ms: f64| {
+            *raf.borrow_mut() = now_ms;
+            let mut app = a.borrow_mut();
+            let dt = ((now_ms - app.last_ms) / 1000.0).clamp(0.0, 0.1) as f32;
+            app.last_ms = now_ms;
+            app.frame(dt, now_ms);
+            drop(app);
+            request_frame(next.borrow().as_ref().unwrap());
+        }));
+        request_frame(tick.borrow().as_ref().unwrap());
+
+        // 兜底：WebView 不可见时 rAF 会停，定时器接着画。
+        let a = app.clone();
+        let raf = last_raf.clone();
+        let fallback = Closure::<dyn FnMut()>::new(move || {
+            let mut app = a.borrow_mut();
+            let now = web_sys::window()
+                .and_then(|w| w.performance())
+                .map(|p| p.now())
+                .unwrap_or(app.last_ms + 33.0);
+            if now - *raf.borrow() > 90.0 {
+                let dt = ((now - app.last_ms) / 1000.0).clamp(0.0, 0.1) as f32;
+                app.last_ms = now;
+                app.frame(dt, now);
+            }
+        });
+        web_sys::window()
+            .unwrap()
+            .set_interval_with_callback_and_timeout_and_arguments_0(fallback.as_ref().unchecked_ref(), 33)
+            .unwrap();
+        fallback.forget();
+    });
+}
+
+fn request_frame(tick: &Closure<dyn FnMut(f64)>) {
+    web_sys::window().unwrap().request_animation_frame(tick.as_ref().unchecked_ref()).unwrap();
+}

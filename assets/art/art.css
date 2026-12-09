@@ -1,0 +1,159 @@
+#painted-scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.painted-portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: #292824;
+  background-image: url("./portraits.jpg");
+  background-size: 300% 300%;
+  background-repeat: no-repeat;
+  background-position: var(--portrait-x, 0%) var(--portrait-y, 0%);
+  box-shadow: inset 0 0 0 1px #d6b78463;
+}
+
+.painted-portrait:is([data-portrait="1"], [data-portrait="4"], [data-portrait="7"]) { --portrait-x: 50%; }
+.painted-portrait:is([data-portrait="2"], [data-portrait="5"], [data-portrait="8"]) { --portrait-x: 100%; }
+.painted-portrait:is([data-portrait="3"], [data-portrait="4"], [data-portrait="5"]) { --portrait-y: 50%; }
+.painted-portrait:is([data-portrait="6"], [data-portrait="7"], [data-portrait="8"]) { --portrait-y: 100%; }
+.painted-portrait[data-portrait-set="support"] { background-image: url("./portraits-support.jpg"); }
+.painted-portrait[data-portrait-set="west"] { background-image: url("./portraits-west.jpg"); background-size: 200% 100%; }
+.painted-portrait[data-portrait-set="west"][data-portrait="1"] { background-position: right center; }
+
+.magistrate {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 39px;
+  padding: 0;
+  border: 1px solid #c49b60c7;
+  background: #1e2523;
+  cursor: pointer;
+}
+
+#cast-pop .cast-intro:has(.painted-portrait) {
+  grid-template-columns: minmax(0, 128px) 1fr;
+}
+
+#cast-pop .cast-art:has(.painted-portrait) { width: 128px; height: 140px; }
+
+.magistrate:focus-visible, .gate-cast button:focus-visible, #veil.home-veil button:focus-visible {
+  outline: 2px solid #f1d195;
+  outline-offset: 3px;
+}
+
+.gate-cast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0 0 12px;
+}
+
+.gate-cast button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 35px;
+  padding: 3px 8px 3px 3px;
+  color: #e9d5ae;
+  background: #1f2d27;
+  border: 1px solid #8f775087;
+  border-radius: 2px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gate-cast button:hover, .magistrate:hover { filter: brightness(1.18); }
+.gate-cast .painted-portrait { width: 30px; height: 30px; }
+
+#veil.home-veil {
+  justify-content: flex-start;
+  padding: 24px clamp(28px, 10vw, 170px);
+  background:
+    linear-gradient(90deg, #131712ee 0%, #141914cf 23%, #12171461 54%, #171a0b12 85%),
+    linear-gradient(0deg, #14171269, transparent 42%);
+}
+
+body:has(#veil.home-veil:not(.hidden)) #ui { visibility: hidden; }
+
+#veil.home-veil .inner {
+  max-width: 500px;
+  padding: 12px 0;
+  text-align: left;
+}
+
+#veil.home-veil .epi {
+  color: #e3c996;
+  letter-spacing: .24em;
+}
+
+#veil.home-veil h1 {
+  margin: 16px 0 15px;
+  color: #f3e4c5;
+  font-size: clamp(56px, 8.05vw, 116px);
+  line-height: 1;
+  letter-spacing: .16em;
+  text-indent: 0;
+  text-shadow: 0 4px 28px #131410a8;
+}
+
+#veil.home-veil .sub {
+  color: #d3b982;
+  letter-spacing: .27em;
+  text-indent: 0;
+}
+
+#veil.home-veil .lead {
+  max-width: 365px;
+  margin: 25px 0 0;
+  color: #e7dac3;
+  font-size: 14px;
+  line-height: 1.95;
+}
+
+.home-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 27px;
+}
+
+#veil.home-veil .home-actions button {
+  margin: 0;
+  padding: 11px 14px;
+  text-indent: 0;
+  letter-spacing: .07em;
+  border: 1px solid #bd9b66;
+}
+
+#veil.home-veil .home-actions button.trial { color: #eddcbb; background: #23231e7a; }
+
+@media (max-width: 780px) {
+  body #ui { padding: 8px; gap: 7px; }
+  #ui #main { gap: 7px; }
+  #ui #left { width: clamp(112px, 27vw, 200px); }
+  #ui #right { width: clamp(142px, 35vw, 238px); }
+  #ui #stage { min-width: 0; }
+  #ui #places { top: 9px; gap: 3px; }
+  #ui #places button { padding: 5px 4px; letter-spacing: 0; text-indent: 0; white-space: nowrap; }
+}
+
+@media (max-width: 680px) {
+  #veil.home-veil {
+    align-items: flex-end;
+    padding: 24px 22px 42px;
+    background: linear-gradient(0deg, #101512f5 16%, #141a14c3 48%, #171a0b19 89%);
+  }
+  #veil.home-veil .lead { font-size: 13.5px; margin-top: 18px; }
+  #veil.home-veil h1 { font-size: clamp(49px, 12vw, 70px); }
+  .home-actions { margin-top: 18px; }
+  #cast-pop .cast-intro:has(.painted-portrait) { grid-template-columns: 90px 1fr; }
+  #cast-pop .cast-art:has(.painted-portrait) { width: 90px; height: 99px; }
+}
