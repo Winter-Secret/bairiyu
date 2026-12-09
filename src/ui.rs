@@ -424,7 +424,7 @@ fn render_watch(city: &City, watch: &Watch, plan: bool, picking: bool, running: 
     set_text("hour-label", &format!("{:02}:00", hour));
     set_text("hour-name", watch::bell(hour));
     set_text("auto-time", if running { "停候" } else { "行时" });
-    for id in ["auto-time", "endday"] {
+    for id in ["next-hour", "auto-time", "endday"] {
         if let Some(btn) = el(id) {
             if plan && !picking { let _ = btn.remove_attribute("disabled"); }
             else { let _ = btn.set_attribute("disabled", ""); }
@@ -725,16 +725,19 @@ pub fn field_guide(city: &City, watch: &Watch, story: &Story, visible: bool, pla
             <button type=\"button\" data-act=\"scene\" data-i=\"0\">去看南门备砖</button>".into();
     } else if !open_breach && !read_first {
         cue = match first_case {
-            Some(Status::Open { .. }) => "<h3>老杜等你看东堤</h3><p>「各处来报」里有这件案。先看他指的桩和旧水线，再决定差谁去办。</p>".into(),
-            Some(Status::Working(_)) => "<h3>第一件县案已交办</h3><p>时牌上看着当差的人和回报时辰。等回报时，也可先找另一班人办事。</p>".into(),
-            Some(Status::Done(_)) => "<h3>东堤有回执了</h3><p>回执里可核对最初的批示、实际回报和耗用的工料。</p>\
+            Some(Status::Open { .. }) => "<h3>老杜等你看东堤</h3><p>打开来报，先看老杜指的桩和旧水线，再决定差谁去办。</p>\
+                <button type=\"button\" data-act=\"county-open\" data-i=\"1\">接老杜的来报</button>".into(),
+            Some(Status::Working(_)) => "<h3>第一件县案已交办</h3><p>衙门时牌上可看当差人和回报时辰。等回报时，也可找另一班人办事。</p>\
+                <button type=\"button\" data-act=\"end\">候至有事</button>".into(),
+            Some(Status::Done(_)) => "<h3>东堤有回执了</h3><p>核对最初的批示、实际回报和耗用的工料。</p>\
                 <button type=\"button\" data-act=\"county-book\" data-id=\"first-case\">核对第一份回执</button>".into(),
             _ => String::new(),
         };
     }
     if cue.is_empty() && !open_breach {
         cue = if let Some((name, due)) = first_letter {
-            format!("<h3>{name}来信</h3><p>第 {} 日夜前回覆。点顶栏「邻县」，先算全应和半应各要占多少人手。</p>", due.saturating_sub(1))
+            format!("<h3>{name}来信</h3><p>第 {} 日夜前回覆。翻开邻县簿，先算全应和半应各要占多少人手。</p>\
+                <button type=\"button\" data-act=\"neighbors\">去看邻县来信</button>", due.saturating_sub(1))
         } else if city.plague >= 30.0 {
             "<h3>棚户里开始传病</h3><p>衙门可调人施药。若差房被占，知县也能在市井亲自分棚错队。</p>\
                 <button type=\"button\" data-act=\"guide-order\" data-id=\"medicine\" data-i=\"2\">查看施药的代价</button>\
@@ -1214,14 +1217,14 @@ fn cn_wan(v: f64) -> String {
     }
 }
 
-/// 一张人物卡：小像、身份、所求，话里的词在正文里可直接点开。
+/// 一张人物卡：小像、身份、所求，外加一条可查的星图词。
 pub fn cast_html(p: &Persona) -> String {
     let term = if p.term.is_empty() {
         String::new()
     } else {
         format!(
-            "<p class=\"cast-terms\">话里绕不开 <button type=\"button\" class=\"gloss-inline\" data-gloss-term=\"{}\" title=\"看释义\">{}</button>。</p>",
-            p.term, p.term
+            "<button type=\"button\" class=\"gloss-chip cast-term\" data-gloss-term=\"{}\" title=\"在星图里查看『{}』\">星图 · {}</button>",
+            p.term, p.term, p.term
         )
     };
     format!(
@@ -1410,11 +1413,11 @@ pub fn lead(done: &[bool; LEAD_LEN], watch: &Watch, day: u32) {
     let n = done.iter().filter(|d| **d).count();
     set_text("lead-progress", &format!("{n}/{LEAD_LEN}"));
     const ITEMS: [(&str, &str, &str, &str, &str, u32); LEAD_LEN] = [
-        ("给险段加筑", "堤上", "先比水位与堤顶，估一估离漫顶还差多少，再决定要不要落印。", "查看险段与工料", "漫顶", 1),
-        ("清点仓粮", "衙内", "亲点一回要一小时。点完就能看仓粮还能供几日。", "去仓房", "仓粮", 1),
+        ("给险段加筑", "堤上", "先比水位与堤顶，再决定要不要落印。等河工回报，看看涨了多少。", "查看险段与工料", "漫顶", 1),
+        ("清点仓粮", "衙内", "亲点一回要一小时。点完就能看存粮还能供几日。", "去仓房", "仓粮", 1),
         ("问清谁领不到粮", "市井", "走访粥棚，听守棚的人说哪里挤、哪几户还没领到。", "去粥棚", "粥厂", 2),
-        ("听一家开价", "衙内 · 五方议事", "先看对方肯输赈多少，再看官府要让出什么；立约前可以换一家谈。", "开议事簿", "输赈", 2),
-        ("买一封塘报", "衙内 · 差房", "买一封塘报，对照银钱和送达时辰。收到回报，才能用较准的水情排班。", "查看购报拟批", "塘报", 3),
+        ("听一家开价", "衙内 · 五方议事", "先看对方能给什么，再看官府要付什么。立约前可以换一家谈。", "开议事簿", "输赈", 2),
+        ("买一封塘报", "衙内 · 差房", "对照银钱和送达时辰。收到回报，才能用较准的水情排班。", "查看购报拟批", "塘报", 3),
         ("留三百石应急粮", "衙内", "先清点今日仓粮，再转运至高仓。到仓后可另行取回。", "去高仓转运", "高仓", 4),
         ("签第一张约", "衙内 · 五方议事", "先看对方给多少、县里到期要办完什么。把能兑现的约写进约簿。", "去谈一张约", "知县", 5),
     ];
@@ -1430,10 +1433,11 @@ pub fn lead(done: &[bool; LEAD_LEN], watch: &Watch, day: u32) {
     let first_open = (0..LEAD_LEN).find(|&i| !done[i] && pending[i].is_none() && day >= ITEMS[i].5);
     let mut current = String::new();
     if let Some(i) = first_open {
-        let (name, place, instruction, action, _term, _) = ITEMS[i];
+        let (name, place, instruction, action, term, _) = ITEMS[i];
         current.push_str(&format!(
             "<small>{place}</small><h3>{name}</h3><p>{instruction}</p>\
-             <div class=\"lead-actions\"><button type=\"button\" data-act=\"lead-go\" data-id=\"guide\" data-i=\"{i}\">{action}</button></div>"
+             <div class=\"lead-actions\"><button type=\"button\" data-act=\"lead-go\" data-id=\"guide\" data-i=\"{i}\">{action}</button>\
+             <button type=\"button\" class=\"gloss-chip\" data-gloss-launch data-gloss-name=\"{term}\">查「{term}」</button></div>"
         ));
     } else if all {
         current.push_str("<h3>七件事都过手了</h3><p>此后可在回执里查书证、费用和差事结果。</p>");

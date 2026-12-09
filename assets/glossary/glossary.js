@@ -616,8 +616,8 @@ function annotate(root) {
   }
 }
 
-const annotatedRoots = '#m-kicker, #m-title, #m-body, #m-dlg p, #m-dlg .who, #m-dlg .cast-role, #m-dlg .cast-line, #m-stage, #m-brief, #log .li, #pcr-sub, #river-signal, #mouth-state, #stats .stat, #stats .market, #stats .ultimatum, #roll-to, #orders .dispatch-context, #order-draft-title, #orders .dispatch-effect, #weather, #lead-current, #field-guide, #cast-inner, #county-leads';
-const watchedRoots = [...document.querySelectorAll('#m-kicker, #m-title, #m-stage, #m-body, #m-brief, #m-dlg, #m-opts, #log, #pcr-sub, #river-signal, #mouth-state, #stats, #roll-to, #orders, #weather, #lead-current, #field-guide, #cast-inner, #county-leads')];
+const annotatedRoots = '#m-kicker, #m-title, #m-body, #m-dlg p, #m-dlg .who, #m-dlg .cast-role, #m-dlg .cast-line, #m-stage, #m-brief, #log .li, #pcr-sub, #river-signal, #mouth-state, #stats .stat, #stats .market, #stats .ultimatum, #roll-to, #orders .dispatch-context, #order-draft-title, #orders .dispatch-effect, #weather';
+const watchedRoots = [...document.querySelectorAll('#m-kicker, #m-title, #m-stage, #m-body, #m-brief, #m-dlg, #m-opts, #log, #pcr-sub, #river-signal, #mouth-state, #stats, #roll-to, #orders, #weather')];
 const observer = new MutationObserver(updateTerms);
 
 function updateTerms() {

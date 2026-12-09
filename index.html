@@ -422,7 +422,7 @@
     .cast-role { font-size: 10.5px; letter-spacing: 0.24em; color: #9d937f; }
     .cast-name { font-size: 21px; letter-spacing: 0.2em; color: #eadfc6; margin: 3px 0 5px; }
     .cast-line { margin: 0; font-size: 12.5px; line-height: 1.8; color: #b7ae9b; }
-    .cast-terms { margin: 7px 0 0; font-size: 12px; line-height: 1.7; color: #9d9480; }
+    .cast-term { margin-top: 7px; }
     .dlg-next { display: flex; align-items: center; gap: 12px; margin: 4px 0 2px 104px; }
     .dlg-next .beatno { font-size: 10.5px; letter-spacing: 0.1em; color: #7f7767; margin-right: auto; }
     .dlg-next .next { font: inherit; font-size: 12.5px; letter-spacing: 0.18em; color: #1a1610; border: 0; cursor: pointer; padding: 7px 19px; background: linear-gradient(180deg, #d8b877, #ae8d51); }
@@ -530,10 +530,7 @@
     #hour-label { color: #f1dcae; font: 500 22px/1 ui-monospace, monospace; white-space: nowrap; }
     #hour-name { font-size: 12px; color: #b3a58f; white-space: nowrap }
     #track { display:none }
-    #top-tools { margin-left:auto; display:flex; align-items:center; gap:1px; white-space: nowrap }
-    #top-tools button { font: inherit; font-size:12px; padding:5px 7px; cursor:pointer; color:#b6a98a; border:0; background:none; letter-spacing:.1em; }
-    #top-tools button:hover:not(:disabled),#top-tools button[aria-pressed="true"] { color:#f3e4bd; background:#ffffff0a; }
-    #time-controls { display:flex; gap:5px; white-space:nowrap; padding-left:9px; border-left:1px solid #8c744b66; }
+    #time-controls { margin-left:auto; display:flex; gap:5px; white-space: nowrap }
     #time-controls button { font: inherit; padding:7px 11px; cursor:pointer; color:#eadbbe; border:1px solid #8c744b; background:#24241f; }
     #time-controls button:hover:not(:disabled),#time-controls button[aria-pressed="true"] { background:#55442d; }
     #time-controls button:disabled { opacity:.4; cursor:default }
@@ -678,13 +675,12 @@
       <div id="mood" title="民心低于 34，会有人连夜离城；低于 12 且五方离心，可能提前民变">民心 <b id="moodv">62</b><small id="moodtag"></small></div>
       <div id="court" title="朝誉 45 才够报灾请赈；45–64 赈项折减，65 以上部议从优；76 以上京中会来差事；低于 15 罢官">朝誉 <b id="courtv">58</b><small id="courttag"></small></div>
       <div id="apbox" title="每日可发三件差事，南门急船不占此数">可发 <b id="ap">3</b> 差</div>
-      <div id="top-tools" aria-label="查阅">
-        <button id="glossary-launch" type="button" class="glossary-launch" data-gloss-launch aria-haspopup="dialog" title="河防星图：正文里的划线词都在这里，可按主题或原文查">星图</button>
-        <button id="neighbors-launch" type="button" data-act="neighbors" title="邻县：陈留、封丘、中牟的往来；朝誉每十日随邻封评语一结">邻县</button>
-        <button id="council-launch" type="button" data-act="council" title="五方议事：同乡绅、农户、商户、棚户和河工商量互助条件">五方</button>
-        <button id="help-launch" type="button" data-tour-open aria-haspopup="dialog" title="须知：在界面上指出每一处是做什么的">须知</button>
-      </div>
-      <div id="time-controls" aria-label="行时">
+      <div id="time-controls">
+        <button id="glossary-launch" type="button" class="glossary-launch" data-gloss-launch aria-haspopup="dialog" title="浏览河防、赈济和奏报中的术语">星图</button>
+        <button id="neighbors-launch" type="button" data-act="neighbors" title="陈留、封丘、中牟的往来与关系；朝誉每十日随邻封评语一结">邻县</button>
+        <button id="council-launch" type="button" data-act="council" title="同乡绅、农户、商户、棚户和河工商量互助条件">五方议事</button>
+        <button id="help-launch" type="button" data-tour-open aria-haspopup="dialog" title="定位游戏术语与操作">须知</button>
+        <button id="next-hour" data-act="hour" title="候一小时">候一小时</button>
         <button id="auto-time" data-act="autoplay" aria-pressed="false" title="时辰自动走；遇急报和差事办完会停">行时</button>
         <button id="endday" data-act="end" title="候至回报、险情或子正">候至有事</button>
       </div>
@@ -705,6 +701,11 @@
       <section id="county-board" class="hidden" aria-label="各处来报">
         <strong>各处来报</strong>
         <div id="county-leads"></div>
+        <div class="county-shelf">
+          <button type="button" id="folio-latest" class="county-archive hidden" data-act="folio-latest" aria-haspopup="dialog">最新回报</button>
+          <button type="button" class="county-archive" id="county-book-launch" data-act="county-book" aria-haspopup="dialog">回执</button>
+          <button type="button" class="county-archive" data-archive aria-haspopup="dialog">史料志</button>
+        </div>
       </section>
     </section>
 
@@ -727,12 +728,8 @@
           <summary>城中明细 <span id="pst-sub"></span></summary>
           <div id="stats"></div>
         </details>
-        <details class="panel field-ledger" open>
-          <summary>案头记事</summary>
-          <div class="ledger-shelf">
-            <button type="button" id="county-book-launch" data-act="county-book" aria-haspopup="dialog" title="回执：批示、结报与工料对照">回执</button>
-            <button type="button" data-archive aria-haspopup="dialog" title="史料志：逐条核对本案取材与出处">史料志</button>
-          </div>
+        <details class="panel field-ledger">
+          <summary>奏报</summary>
           <div id="log"></div>
         </details>
       </aside>

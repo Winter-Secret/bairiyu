@@ -11,6 +11,7 @@ use crate::ui::{el, set_html, show};
 use crate::watch::Watch;
 
 pub fn render(story: &Story, watch: &Watch, place: u8, visible: bool) {
+    show("county-board", visible);
     if !visible { return; }
 
     let mut cases = CASES.iter().filter_map(|case| match story.state(case) {
@@ -18,7 +19,6 @@ pub fn render(story: &Story, watch: &Watch, place: u8, visible: bool) {
         _ => None,
     }).collect::<Vec<_>>();
     cases.sort_by_key(|(case, due)| (case.place != place, *due));
-    show("county-board", !cases.is_empty());
     let mut html = String::new();
     for (case, due) in &cases {
         let urgent = due.saturating_sub(watch.time) <= 8;
@@ -27,6 +27,9 @@ pub fn render(story: &Story, watch: &Watch, place: u8, visible: bool) {
             "<button type=\"button\" id=\"county-lead-{0}\" class=\"county-lead{1}\" data-act=\"county-open\" data-i=\"{0}\" aria-haspopup=\"dialog\"><span>{2} · {3}</span><strong>{4}</strong><small>{5}</small></button>",
             case.id, if urgent { " urgent" } else { "" }, PLACES[case.place as usize], actor, case.title, due_text(*due),
         );
+    }
+    if cases.is_empty() {
+        html.push_str("<span class=\"county-empty\">暂无人等批。可照常巡堤、查仓或走访粥棚。</span>");
     }
     set_html("county-leads", &html);
     for (ix, label) in PLACES.iter().enumerate() {

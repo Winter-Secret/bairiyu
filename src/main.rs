@@ -237,9 +237,9 @@ impl App {
     fn mark_receipt(&mut self, index: usize) {
         self.latest_receipt = Some(index);
         let title = self.receipts[index].title;
-        if let Some(button) = ui::el("county-book-launch") {
-            let _ = button.set_attribute("data-new", "");
-            let _ = button.set_attribute("title", &format!("回执 · 新到：{title}"));
+        ui::show("folio-latest", true);
+        if let Some(button) = ui::el("folio-latest") {
+            let _ = button.set_attribute("title", &format!("最新回执 · {title}"));
         }
     }
 
@@ -328,10 +328,7 @@ impl App {
         self.journal = None;
         self.written_entries = None;
         ui::show("save-error", false);
-        if let Some(button) = ui::el("county-book-launch") {
-            let _ = button.remove_attribute("data-new");
-            let _ = button.set_attribute("title", "回执：批示、结报与工料对照");
-        }
+        ui::show("folio-latest", false);
         self.fired.clear();
         self.pending = None;
         self.gate = None;
@@ -1058,10 +1055,6 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
             };
             a.running = false;
             a.story.selected = None;
-            if let Some(button) = ui::el("county-book-launch") {
-                let _ = button.remove_attribute("data-new");
-                let _ = button.set_attribute("title", "回执：批示、结报与工料对照");
-            }
             county_ui::book(&a.story, &a.receipts, focus);
             a.dirty = true;
         }
