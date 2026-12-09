@@ -1,0 +1,199 @@
+:root {
+  --folio-paper: #e6dac0;
+  --folio-wash: #daceaf;
+  --folio-ink: #2f332a;
+  --folio-dim: #5d543e;
+  --folio-rule: #a69570;
+  --folio-stamp: #794336;
+}
+
+#modal {
+  align-items: center;
+  padding: 14px;
+  background: #17211ccb;
+}
+
+#modal .card, #modal .card:has(#m-quote.hidden) {
+  width: min(900px, 100%);
+  max-height: calc(100dvh - 28px);
+  padding: 16px clamp(16px, 3.2vw, 36px) 22px;
+  background: var(--folio-paper);
+  border-color: var(--folio-rule);
+  color: var(--folio-ink);
+  scrollbar-color: #9d8d6c #e6dac0;
+}
+
+#modal .gloss-event-head {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr) 50px;
+  justify-items: center;
+  align-items: center;
+  gap: 8px;
+}
+#modal .kicker { grid-column: 2; text-align: center; letter-spacing: .16em; }
+#modal .gloss-event-head button { grid-column: 3; }
+#modal #m-title {
+  text-align: center;
+  font-size: clamp(28px, 5vw, 44px);
+  line-height: 1.18;
+  margin: 2px auto 13px;
+  letter-spacing: .11em;
+  text-indent: .11em;
+}
+#modal :is(#m-stage,#m-body) { margin: 12px 0; font-size: 14px; line-height: 1.65; }
+#m-folio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(155px, 25%); gap: 8px; }
+#m-folio > .folio-stats { grid-template-columns: minmax(0, 1fr); margin: 0; }
+#m-folio > .folio-stats > div { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 5px; }
+#m-folio > .folio-stats :is(dd,.folio-meter) { margin: 0; }
+#m-folio > .folio-stats .folio-meter { grid-column: 1 / -1; }
+
+.folio-plate {
+  --painting: url("./office.jpg");
+  --fallback: url("./office.jpg");
+  position: relative;
+  margin: 0;
+  isolation: isolate;
+  overflow: hidden;
+  border: solid 1px #726447;
+  color: #fff3d7;
+  background: #363a30;
+}
+.folio-plate[data-art="river"]  { --painting: url("./folio/river.webp"); --fallback: url("./river.jpg"); }
+.folio-plate[data-art="boat"]   { --painting: url("./folio/boat.webp"); --fallback: url("./south-gate.webp"); }
+.folio-plate[data-art="relief"] { --painting: url("./folio/relief.webp"); --fallback: url("./street-relief.webp"); }
+.folio-plate[data-art="grain"]  { --painting: url("./folio/grain.webp"); }
+.folio-plate[data-art="health"] { --painting: url("./folio/health.webp"); --fallback: url("./street-relief.webp"); }
+.folio-plate[data-art="papers"] { --painting: url("./folio/papers.webp"); }
+.folio-plate[data-art="market"] { --painting: url("./folio/market.webp"); --fallback: url("./street-dry.jpg"); }
+.folio-plate[data-art="field"]  { --painting: url("./folio/field.webp"); --fallback: url("./river.jpg"); }
+.folio-plate[data-art="guard"]  { --painting: url("./folio/guard.webp"); }
+.folio-plate[data-art="stakes"] { --painting: url("./broken-stakes.webp"); --fallback: url("./river.jpg"); }
+.folio-plate[data-art="gate"]   { --painting: url("./south-gate.webp"); --fallback: url("./river.jpg"); }
+.folio-plate[data-art="westwall"] { --painting: url("./folio/westwall-impact.jpg"); --fallback: url("./river.jpg"); --focal: 58%; }
+
+.folio-landscape {
+  min-height: clamp(136px, 23vh, 200px);
+  background: linear-gradient(0deg, #182019bd, transparent 43%), var(--painting) 50% var(--focal, 54%) / cover no-repeat, var(--fallback) center / cover no-repeat;
+}
+.folio-plate:is([data-art="boat"],[data-art="relief"],[data-art="market"],[data-art="guard"]) { --focal: 36%; }
+.folio-plate[data-art="stakes"] .folio-landscape { background-position: center, 50% 58%, center; }
+.folio-plate figcaption {
+  position: absolute;
+  bottom: 9px;
+  left: 11px;
+  right: 11px;
+  font-size: clamp(12px, 2.5vw, 15px);
+  text-shadow: 0 1px 4px #181813, 0 1px 8px #181813;
+  letter-spacing: .08em;
+}
+.folio-plate figcaption small {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 1.1;
+  padding: 2px 4px 3px;
+  margin-inline-end: 7px;
+  border: 1px solid #ddc08e9e;
+}
+.folio-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin: 9px 0;
+}
+.folio-stats > div {
+  min-width: 0;
+  padding: 6px clamp(5px, 1.4vw, 13px) 8px;
+  background: var(--folio-wash);
+  border: 1px solid #b7a781;
+  color: var(--folio-ink);
+}
+.folio-stats dt { color: var(--folio-dim); font-size: 11px; letter-spacing: .05em; line-height: 1.25; }
+.folio-stats dd { margin: 2px 0 0; font-size: clamp(16px, 3vw, 23px); line-height: 1.22; font-variant-numeric: tabular-nums; }
+.folio-stats small { font-size: 11px; }
+.folio-meter { display: block; background: #b9ac8a; height: 2px; margin-top: 6px; }
+.folio-meter::before { content: ""; display: block; width: var(--amount); height: 100%; background: #5b6955; }
+#modal #m-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; }
+#modal #m-opts:has(> .opt:only-child) { grid-template-columns: minmax(0, 1fr); }
+#modal #m-opts > .opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 10px 11px;
+}
+#modal #m-opts .ol { font-size: 15px; line-height: 1.45; letter-spacing: .045em; }
+#modal #m-opts .ofac { display: flex; flex-wrap: wrap; margin: 2px 0 0; }
+#modal #m-evidence { margin: 8px 0; }
+#modal #m-evidence :is(cite,summary) { color: #5c4c35; }
+
+#county-case {
+  background: var(--folio-paper);
+  color: var(--folio-ink);
+  border-radius: 0;
+  scrollbar-color: #9d8d6c #e6dac0;
+}
+#county-case .county-heading { background: var(--folio-paper); }
+.county-scene > .folio-plate { position: absolute; z-index: -2; inset: 0; border: 0; }
+.county-scene .folio-plate .folio-landscape { height: 100%; }
+.county-scene .folio-plate figcaption { top: 9px; right: 14px; left: auto; bottom: auto; color: #fff1ce; }
+.county-scene::after { background: linear-gradient(0deg,#111911ee,#11191118 75%); }
+.county-readings { margin: 0 clamp(14px, 4vw, 30px); }
+.folio-receipts { margin: 10px clamp(14px, 4vw, 30px) 0; }
+.folio-receipt { border-bottom: 1px solid #aa9a78; }
+.folio-receipt[open] { border-color: #8f7959; }
+.folio-receipt > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  align-items: center;
+  cursor: pointer;
+  padding: 9px 2px;
+}
+.folio-receipt > summary:has(time) { grid-template-columns: minmax(94px, 19%) minmax(0, 1fr) auto; }
+.folio-receipt > summary:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.folio-receipt > summary > time { color: var(--folio-dim); font-size: 11px; }
+.folio-receipt > summary > strong { font-weight: 550; }
+.folio-receipt > summary > em { color: var(--folio-stamp); font: inherit; font-size: 11px; padding: 2px 6px; border: 1px solid #79433677; }
+.folio-receipt > section { padding: 0 0 11px; font-size: 14px; line-height: 1.6; }
+.folio-receipt > section > p { margin: 7px 0 0; }
+.folio-ruling { font-weight: 650; }
+.folio-source { color: var(--folio-dim); font-size: 12px; }
+.folio-changes dd { font-size: clamp(15px, 2.6vw, 22px); }
+.county-book .folio-receipt { border: 0; }
+#folio-latest { color: #efdaa9; border-color: #ab8c57; }
+#folio-latest:hover { color: #fff1c9; }
+.save-error { grid-column: 1 / -1; color: #ffdbac; margin: 0; padding: 4px 9px; font-size: 12px; }
+.nb-card .folio-landscape { min-height: 112px; }
+.nb-card .folio-plate figcaption { font-size: 11px; }
+.gate-end-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.gate-end-actions:has(> .hidden + .hidden) { display: none; }
+.folio-ending-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-block-start: 18px;
+}
+.folio-ending-actions > button {
+  font: inherit;
+  padding: 11px 18px;
+  color: #453b2d;
+  background: #e9d9b5;
+  border: 1px solid #a58c57;
+  cursor: pointer;
+}
+.folio-ending-actions > button[data-act="restart"] { background: linear-gradient(#dcbc7c,#ba9a61); }
+.folio-ending-actions > button:hover { background: #f3dfaf; }
+
+@media (max-width: 580px) {
+  #modal { padding: 6px; }
+  #modal .card, #modal .card:has(#m-quote.hidden) { max-height: calc(100dvh - 12px); }
+  #modal #m-opts { grid-template-columns: minmax(0, 1fr); }
+  #m-folio { display: block; }
+  #m-folio > .folio-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 7px 0 0; }
+  #m-folio > .folio-stats > div { display: block; }
+  #m-folio > .folio-stats dd { margin: 2px 0; }
+  .folio-stats dd { font-size: 15px; }
+  .folio-stats small { font-size: 10px; }
+  .county-scene .folio-plate figcaption { left: 13px; right: 13px; }
+}
