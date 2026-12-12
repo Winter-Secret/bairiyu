@@ -1,0 +1,1359 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>百日雨 · 祥符河防</title>
+  <link rel="icon" href="data:,">
+  <link data-trunk rel="rust" data-wasm-opt="s">
+  <link data-trunk rel="copy-dir" href="assets">
+  <link rel="stylesheet" href="./assets/gate.css">
+  <link rel="stylesheet" href="./assets/personal.css">
+  <link rel="stylesheet" href="./assets/art/art.css">
+  <link rel="stylesheet" href="./assets/glossary/glossary.css">
+  <link rel="stylesheet" href="./assets/atlas/atlas.css">
+  <link rel="stylesheet" href="./assets/county.css">
+  <link rel="stylesheet" href="./assets/archives/catalog.css">
+  <link rel="stylesheet" href="./assets/guide/interface.css">
+  <script type="module" src="./assets/guide/attention.js"></script>
+  <script type="module" src="./assets/glossary/glossary.js"></script>
+  <script type="module" src="./assets/atlas/atlas.js"></script>
+  <link rel="stylesheet" href="./assets/cinema/opening.css">
+  <script type="module" src="./assets/cinema/opening.js"></script>
+  <style>
+    :root {
+      --ink: #080b0e;
+      --panel: rgba(10, 14, 18, 0.74);
+      --line: rgba(201, 169, 110, 0.20);
+      --gold: #cfae74;
+      --text: #e9e3d5;
+      --dim: #908a7c;
+      --red: #c25b47;
+      --jade: #8fae9b;
+      --warn: #d9a441;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; background: var(--ink); overflow: hidden;
+      color: var(--text);
+      font-family: "Songti SC", "STSong", "SimSun", "Noto Serif SC", "Source Han Serif SC", serif;
+      -webkit-font-smoothing: antialiased;
+      font-feature-settings: "tnum" 1;
+    }
+    canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+    #ui {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      padding: 14px 16px; gap: 12px; pointer-events: none;
+    }
+    #ui > * { pointer-events: auto; }
+
+    /* ---------- top bar ---------- */
+    #top {
+      display: flex; align-items: center; gap: 20px; padding: 9px 18px;
+      background: linear-gradient(180deg, rgba(12, 16, 21, 0.86), rgba(8, 11, 14, 0.66));
+      border: 1px solid var(--line); border-radius: 3px;
+      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45);
+    }
+    #brand { display: flex; align-items: center; gap: 11px; }
+    .seal {
+      width: 34px; height: 34px; display: grid; place-items: center;
+      background: #9c3a2c; color: #f3e6d2; font-size: 19px; line-height: 1;
+      border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255, 235, 210, 0.25);
+    }
+    .brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+    .brand-text b { font-size: 19px; letter-spacing: 0.22em; font-weight: 500; }
+    .brand-text small { font-size: 10px; letter-spacing: 0.34em; color: var(--dim); }
+    #clock { display: flex; align-items: baseline; gap: 12px; padding-left: 6px; }
+    #day { font-size: 17px; letter-spacing: 0.1em; color: var(--gold); }
+    #date { font-size: 12.5px; color: #b6ae9e; letter-spacing: 0.16em; }
+    #weather { font-size: 12.5px; color: #9db2c4; letter-spacing: 0.12em; }
+    #track { flex: 1; height: 4px; background: rgba(255, 255, 255, 0.07); position: relative; min-width: 80px; }
+    #track i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #6d7f8c, #cfae74); width: 1%; }
+    #apbox { font-size: 12.5px; letter-spacing: 0.12em; color: var(--dim); white-space: nowrap; }
+    #apbox b { color: var(--gold); font-size: 16px; margin: 0 2px; }
+    #mood { font-size: 12.5px; letter-spacing: 0.12em; color: var(--dim); white-space: nowrap; }
+    #mood b { color: #c9d3c6; font-size: 16px; margin-left: 3px; font-weight: 500; }
+    #mood.low b { color: var(--red); }
+    #court { font-size: 12.5px; letter-spacing: 0.12em; color: var(--dim); white-space: nowrap; }
+    #court b { color: #cfc6b0; font-size: 16px; margin-left: 3px; font-weight: 500; }
+    #court.low b { color: var(--red); }
+    #mood small, #court small { font-size: 10px; letter-spacing: 0.06em; color: #8f978f; margin-left: 5px; }
+    #mood.low small, #court.low small { color: #cf8a74; }
+    #ui.flood-close::before {
+      content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 1;
+      box-shadow: inset 0 0 150px rgba(150, 52, 36, 0.30);
+      animation: floodbreath 3.4s ease-in-out infinite;
+    }
+    @keyframes floodbreath { 0%, 100% { opacity: .28; } 50% { opacity: .72; } }
+    #endday {
+      font: inherit; font-size: 14px; letter-spacing: 0.24em; text-indent: 0.24em; color: #12100c; cursor: pointer;
+      padding: 9px 22px; border: 1px solid rgba(0, 0, 0, 0.4);
+      background: linear-gradient(180deg, #d8b878, #b08f52);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 245, 220, 0.5);
+      transition: filter 0.15s, transform 0.1s;
+    }
+    #endday:hover { filter: brightness(1.08); }
+    #endday:active { transform: translateY(1px); }
+    #endday:disabled { filter: grayscale(0.6) brightness(0.7); cursor: default; }
+
+    /* ---------- columns ---------- */
+    #main { flex: 1; display: flex; gap: 14px; min-height: 0; }
+    aside { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+    #left { width: 292px; overflow-y: auto; padding-right: 2px; }
+    #left > .panel { flex-shrink: 0; }
+    #left > .panel.grow { min-height: 112px; }
+    #left::-webkit-scrollbar { width: 4px; }
+    #left::-webkit-scrollbar-thumb { background: rgba(207, 174, 116, 0.22); }
+    #right { width: 352px; }
+    #stage { flex: 1; position: relative; pointer-events: none; }
+    .panel {
+      background: linear-gradient(180deg, var(--panel), rgba(7, 10, 13, 0.82));
+      border: 1px solid var(--line); border-radius: 3px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+      padding: 11px 13px 12px; min-height: 0;
+    }
+    .panel.grow { flex: 1; display: flex; flex-direction: column; }
+    .ph {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 11px; letter-spacing: 0.42em; color: var(--gold); margin-bottom: 9px;
+      padding-bottom: 7px; border-bottom: 1px solid rgba(207, 174, 116, 0.14);
+    }
+    .ph span.sub { letter-spacing: 0.1em; color: var(--dim); font-size: 11px; }
+
+    /* ---------- gauges ---------- */
+    .g { margin-bottom: 9px; }
+    .g:last-child { margin-bottom: 0; }
+    .g .gl { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; }
+    .g .gl span { color: var(--dim); letter-spacing: 0.18em; }
+    .g .gl b { font-weight: 500; font-size: 13.5px; letter-spacing: 0.04em; }
+    .verdict { font-size: 11.5px; letter-spacing: 0.1em; margin-top: 3px; color: var(--dim); }
+    .verdict.hot { color: var(--red); }
+    .verdict.warm { color: var(--warn); }
+    .water-ahead { margin-top: 6px; padding-top: 5px; border-top: 1px dashed rgba(255,255,255,.07); font-size: 10.5px; letter-spacing: .04em; color: #9fa9a4; display: grid; gap: 3px; }
+    .water-ahead span { display: block; }
+    .water-ahead span:last-child { color: #b7beb6; }
+    .water-ahead b { font-weight: 500; color: #cfc6b2; }
+    .water-ahead.warm b { color: var(--warn); }
+    .water-ahead.hot { color: #e0a08c; }
+    .water-ahead.hot b { color: var(--red); }
+
+    /* ---------- crest card: the one thing today ---------- */
+    .crest { margin: 0 0 10px; padding: 9px 10px 8px; border: 1px solid rgba(207, 174, 116, 0.30); background: linear-gradient(180deg, rgba(207, 174, 116, 0.11), rgba(207, 174, 116, 0.02)); }
+    .crest.hot { border-color: rgba(194, 91, 71, 0.62); background: linear-gradient(180deg, rgba(194, 91, 71, 0.18), rgba(194, 91, 71, 0.03)); }
+    .crest.warm { border-color: rgba(217, 164, 65, 0.46); background: linear-gradient(180deg, rgba(217, 164, 65, 0.13), rgba(217, 164, 65, 0.02)); }
+    .crest.calm { border-color: rgba(255, 255, 255, 0.10); background: rgba(255, 255, 255, 0.02); }
+    .crest .cc-top { display: flex; align-items: baseline; gap: 6px; }
+    .crest .cc-tag { font-size: 9px; letter-spacing: 0.22em; color: #a6ad9c; border: 1px solid rgba(166, 173, 156, 0.36); padding: 1px 4px; white-space: nowrap; }
+    .crest .cc-top b { font-size: 14px; font-weight: 500; color: #ecdfc1; letter-spacing: 0.12em; }
+    .crest .cc-top em { margin-left: auto; font-style: normal; font-size: 15px; color: #efe1bd; letter-spacing: 0.04em; white-space: nowrap; }
+    .crest.hot .cc-top em { color: #e9a692; }
+    .crest .cc-guess { font-size: 9px; color: #8e9384; letter-spacing: 0.1em; border-bottom: 1px dotted rgba(255, 255, 255, 0.25); cursor: help; }
+    .crest .cc-timing { margin-top: 4px; color: #ebce8e; font-size: 11px; }
+    .crest .cc-mid { display: flex; gap: 12px; margin-top: 6px; font-size: 10.5px; color: var(--dim); letter-spacing: 0.04em; }
+    .crest .cc-mid b { color: #ddd0b3; font-weight: 500; margin-left: 2px; }
+    .crest .cc-out { font-size: 11.5px; color: #c9bfa8; letter-spacing: 0.03em; }
+    .crest .cc-out b { color: #eee0bd; font-weight: 500; }
+    .crest.hot .cc-out { color: #e2a894; }
+    .crest.hot .cc-out b { color: #ffb9a2; }
+    .crest.warm .cc-out b { color: #e3c07e; }
+    .crest .cc-act { margin-top: 5px; padding-top: 5px; border-top: 1px dashed rgba(255, 255, 255, 0.09); font-size: 11px; line-height: 1.5; color: #a3b3a2; }
+    .crest .cc-act::before { content: "▸ "; color: #c0a877; }
+
+    /* ---------- secondary errands in the city panel ---------- */
+    .minor { margin-top: 4px; opacity: 0.72; transition: opacity 0.2s; }
+    .minor:hover { opacity: 1; }
+    .minor > .flabel:first-child { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); color: #7e8279; }
+    .minor .flabel { color: #7e8279; }
+
+    #field-guide { border-color: #aa8a56; background: #322b20f2; }
+    #field-guide h3 { margin: 0 0 5px; color: #f1d6a1; font-size: 15px; }
+    #field-guide p { margin: 0 0 7px; color: #e6dbbf; font-size: 12px; line-height: 1.55; }
+    #field-guide button, .guide-inset button, #mouth-buy {
+      padding: 5px 8px; color: #f1dbb0; border: 1px solid #ac8b58; background: #463a29;
+      font: inherit; font-size: 12px; cursor: pointer;
+    }
+    #field-guide button { margin: 2px 5px 2px 0; }
+    #field-guide button:hover, .guide-inset button:hover, #mouth-buy:hover { background: #655035; }
+    .guide-inset { margin: 9px 0; padding: 8px 10px; border-left: 2px solid #bc9c62; background: #a4865730; color: #eee2c8; font-size: 12px; line-height: 1.65; }
+    .guide-inset p { margin: 0 0 5px; }
+    .nb-river-intro { margin: 0 0 8px; padding: 7px 8px; border-bottom: 1px solid #aa8c5c66; font-size: 12px; }
+    .nb-river-intro p { margin: 0 0 6px; }
+    .nb-river-intro span { margin-left: 7px; color: #d5c39d; }
+    .nb-river-intro button, .nb-atlas { padding: 4px 8px; border: 1px solid #a18356; background: #423a2a; color: #efdbb3; cursor: pointer; font: inherit; font-size: 12px; }
+    .nb-case-title { margin: 7px 0 0; font-size: 16px; color: #efd7a5; }
+    .nb-river-actions { display: grid; gap: 5px; margin: 8px 0; }
+    .nb-river-actions button { display: grid; gap: 2px; text-align: left; padding: 6px 8px; background: #36362b; border: 1px solid #907c52; color: #f0dfbe; font: inherit; font-size: 12px; cursor: pointer; }
+    .nb-river-actions button:enabled:hover { background: #514634; }
+    .nb-river-actions button:disabled { opacity: .64; cursor: default; }
+    .nb-river-actions button :is(small, span) { color: #d5d6bc; font-size: 11px; }
+    .nb-river-actions button em { color: #efc89c; font-size: 11px; font-style: normal; }
+    .nb-evidence { font-size: 12px; line-height: 1.55; color: #d3c7aa; }
+    .nb-evidence summary { cursor: pointer; }
+    .nb-evidence .nb-atlas { margin: 3px 4px 3px 0; }
+    #personal-board[data-guide-target="count"] [data-id="count"],
+    #personal-board[data-guide-target="visit"] [data-id="visit"] { outline: 1px solid #cfae74; outline-offset: -2px; }
+    #lead-list { list-style: none; margin: 0; padding: 0; }
+    .lead-item button {
+      width: 100%; display: grid; grid-template-columns: 12px 1fr auto; align-items: baseline;
+      gap: 7px; text-align: left; background: none; border: 0; color: inherit; font: inherit;
+      padding: 5px 4px; cursor: pointer; border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
+      transition: background 0.15s;
+    }
+    .lead-item:last-child button { border-bottom: 0; }
+    .lead-item button:hover { background: rgba(207, 174, 116, 0.07); }
+    .lead-item i {
+      width: 9px; height: 9px; border: 1px solid rgba(207, 174, 116, 0.45); display: block;
+      position: relative; top: 1px;
+    }
+    .lead-item b { font-weight: 500; font-size: 12px; letter-spacing: 0.1em; color: #ded4bd; }
+    .lead-item em { font-style: normal; font-size: 9px; letter-spacing: 0.06em; color: #8d8573; white-space: nowrap; }
+    .lead-item small { grid-column: 2 / 4; font-size: 10.5px; color: #868d83; letter-spacing: 0.02em; line-height: 1.65; }
+    .lead-item.now button { background: rgba(207, 174, 116, 0.08); }
+    .lead-item.now b { color: #f0dcae; }
+    .lead-item.now em { color: #cfae74; }
+    .lead-item.done i { background: #8fae9b; border-color: #8fae9b; }
+    .lead-item.done i::after {
+      content: ""; position: absolute; left: 2px; top: 0; width: 3px; height: 6px;
+      border: solid #1a201c; border-width: 0 1.5px 1.5px 0; transform: rotate(42deg);
+    }
+    .lead-item.done b { color: #9cad9d; text-decoration: line-through; text-decoration-color: rgba(156, 173, 157, 0.45); }
+    .lead-item.done em { color: #7f9683; }
+
+    /* ---------- market / factions / forecast ---------- */
+    .market { display: grid; gap: 5px; padding: 4px 0 8px; border-bottom: 1px solid #ffffff15; font-size: 12px; color: var(--dim); }
+    .market-rate { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; white-space: nowrap; }
+    .market b { color: var(--gold); font-size: 14.5px; font-weight: 500; letter-spacing: 0.02em; }
+    .market small { font-size: 10px; color: var(--dim); letter-spacing: 0.04em; }
+    .market p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; margin: 0; font-size: 11px; color: #bbc9b5; }
+    .facs { display: flex; flex-wrap: wrap; gap: 3px; margin: 7px 0 5px; }
+    .flabel { font-size: 10px; letter-spacing: 0.3em; color: var(--dim); margin: 9px 0 3px; }
+    .fac { font-size: 9.5px; letter-spacing: 0; color: #b7b0a0; padding: 1px 4px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.02); }
+    .fac b { margin-left: 3px; color: #ddd3bd; font-weight: 500; }
+    .fac.warn { color: #d8b878; border-color: rgba(217, 164, 65, 0.32); }
+    .fac.warn b { color: #d8b878; }
+    .fac.low { color: #d79584; border-color: rgba(194, 91, 71, 0.5); background: rgba(194, 91, 71, 0.12); }
+    .fac.low b { color: #e2a191; }
+    .fac i { font-style: normal; margin-left: 3px; font-size: 9px; letter-spacing: 0; }
+    .fac i.fv { color: #a9c3ad; }
+    .fac i.gr { color: #d98b74; }
+    .fac[data-act="council"] { font-family: inherit; cursor: pointer; }
+    .fac[data-act="council"]:hover { border-color: #c6a36a; color: #efe0bd; }
+    .ultimatum { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; padding: 6px 7px; border: 1px solid rgba(194, 91, 71, 0.55); background: rgba(194, 91, 71, 0.10); }
+    .ultimatum b { font-size: 9.5px; letter-spacing: 0.22em; color: #e0a08c; font-weight: 500; }
+    .ultimatum span { font-size: 10.5px; line-height: 1.5; color: #ddc9ae; }
+    .ultimatum.closed { border-color: rgba(207, 174, 116, 0.4); background: rgba(207, 174, 116, 0.07); }
+    .ultimatum.closed b { color: #d8b878; }
+    .accord-pending { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+    .accord-pending button, .accord-tabs button {
+      font: inherit; font-size: 11px; color: #d7c7a6; cursor: pointer;
+      background: #282821; border: 1px solid #6f6048; padding: 4px 7px;
+    }
+    .accord-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 10px 0; }
+    .accord-tabs button:hover, .accord-pending button:hover, .accord-tabs button[aria-pressed="true"] {
+      color: #171612; background: #d7bc83; border-color: #d7bc83;
+    }
+    .accord-tabs button i { font: inherit; margin-left: 3px; }
+    .accord-sheet { background: #242824; padding: 11px; border: 1px solid #877353; }
+    .accord-person { display: flex; gap: 11px; align-items: center; }
+    .accord-person .bust { display: block; width: 61px; height: 68px; flex: none; border: 1px solid #8e7551; }
+    .accord-person h3 { font-size: 19px; font-weight: 500; color: #eedcbb; margin: 0 0 5px; }
+    .accord-person span { font-size: 11px; color: #cbba97; }
+    .accord-voice { font-size: 13px; line-height: 1.7; margin: 10px 0; }
+    .accord-sheet dl { margin: 6px 0 10px; }
+    .accord-sheet dl > div { display: grid; grid-template-columns: 36px 1fr; gap: 7px; border-top: 1px solid #615a4a; padding: 5px 0; font-size: 12px; line-height: 1.45; }
+    .accord-sheet dt { color: #d9bd85; }
+    .accord-sheet dd { margin: 0; }
+    .favrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; }
+    .favrow > span { font-size: 9.5px; letter-spacing: 0.24em; color: var(--dim); }
+    .favor { font: inherit; font-size: 9.5px; letter-spacing: 0.02em; padding: 2px 6px; color: #d9c79b; background: rgba(207, 174, 116, 0.08); border: 1px solid rgba(207, 174, 116, 0.32); cursor: pointer; }
+    .favor:hover { background: rgba(207, 174, 116, 0.18); border-color: rgba(207, 174, 116, 0.6); }
+    .threads { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0 5px; }
+    .thr { font-size: 9.5px; color: #cf9f7e; padding: 1px 4px; border: 1px solid rgba(201, 120, 90, 0.28); background: rgba(201, 120, 90, 0.07); }
+    .thr i { font-style: normal; color: #8a8478; margin-left: 3px; }
+    .fc { display: flex; align-items: center; gap: 7px; font-size: 10.5px; padding-top: 6px; border-top: 1px dashed rgba(255, 255, 255, 0.07); color: var(--dim); letter-spacing: 0.04em; }
+    .fc .tag { font-size: 9.5px; letter-spacing: 0.18em; color: #7f8f9c; border: 1px solid rgba(127, 143, 156, 0.32); padding: 1px 4px; }
+    .fc.sure .tag { color: var(--gold); border-color: rgba(207, 174, 116, 0.42); }
+    .fc .fd b { margin-left: 3px; font-weight: 500; }
+    .fc b.r1 { color: #8fae9b; }
+    .fc b.r2 { color: #d8b878; }
+    .fc b.r3 { color: #d98b74; }
+
+    .stat { display: flex; justify-content: space-between; align-items: baseline; padding: 4.5px 0; font-size: 12.5px; border-bottom: 1px dashed rgba(255, 255, 255, 0.05); }
+    .stat:last-child { border-bottom: 0; }
+    .stat span { color: var(--dim); letter-spacing: 0.2em; }
+    .stat b { font-weight: 500; font-size: 14px; letter-spacing: 0.04em; }
+    .stat b small { font-size: 10.5px; color: var(--dim); margin-left: 3px; letter-spacing: 0.1em; }
+    .stat b.down { color: #d98b74; }
+    .stat b.low { color: var(--red); }
+    .stat b.up { color: var(--jade); }
+
+    /* ---------- log ---------- */
+    #log { overflow-y: auto; flex: 1; margin-right: -4px; padding-right: 4px; }
+    #log::-webkit-scrollbar { width: 5px; }
+    #log::-webkit-scrollbar-thumb { background: rgba(207, 174, 116, 0.25); }
+    .li { font-size: 12.5px; line-height: 1.62; color: #c8c1b1; padding: 4px 0; }
+    .li .d { color: #6f7d88; font-size: 11px; margin-right: 5px; letter-spacing: 0.04em; }
+    .li.good { color: #a9c3ad; }
+    .li.bad { color: #d79584; }
+    .li.warn { color: #d8b878; }
+    .li.big { color: #e7dcc4; border-top: 1px solid rgba(207, 174, 116, 0.16); margin-top: 4px; padding-top: 7px; }
+
+    /* ---------- 差务 ---------- */
+    #right .panel { overflow-y: auto; }
+    #right .panel::-webkit-scrollbar { width: 5px; }
+    #right .panel::-webkit-scrollbar-thumb { background: rgba(207, 174, 116, 0.25); }
+    #order-book .ph { margin-bottom: 0; }
+    #order-room { margin: 0; font: inherit; font-size: 15px; letter-spacing: .18em; }
+    .dispatch-context { color: #c9c3ad; margin: 9px 0 12px; font-size: 13px; line-height: 1.7; }
+    .duty-group + .duty-group { margin-top: 14px; }
+    .duty-group h3 { margin: 0; color: #e0c68f; font-weight: 500; font-size: 14px; letter-spacing: .07em; }
+    .crew-status { margin: 4px 0 5px; color: #a5b3a3; font-size: 12px; line-height: 1.45; }
+    .duty-group ul { margin: 0; padding: 0; list-style: none; }
+    .duty-group li { border-top: 1px solid #ad998435; }
+    .duty-group li:last-child { border-bottom: 1px solid #ad998435; }
+    .order-line {
+      width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 6px;
+      align-items: center; text-align: left; border: 0; padding: 6px 4px;
+      background: transparent; color: #e9e3d5; font: inherit; font-size: 14px; cursor: pointer;
+    }
+    .order-line:hover { background: #d9c49a18; }
+    .order-line small { color: #bbb29f; font-size: 11px; text-align: right; }
+    .order-line small::after { content: " ›"; color: #d5b57b; }
+    .order-line:focus-visible, .dispatch-actions button:focus-visible { outline: 1px solid #e0b972; outline-offset: -1px; }
+    .dispatch-draft { margin-top: 10px; padding: 10px; border-left: 2px solid #b4925c; background: #b2915212; }
+    .dispatch-draft h3 { margin: 0 0 7px; color: #f1dfb7; font-weight: 500; font-size: 19px; }
+    .dispatch-draft h3:focus { outline: none; }
+    .dispatch-draft dl { margin: 0; }
+    .dispatch-draft dl > div { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 6px; padding: 5px 0; border-top: 1px solid #ad998435; font-size: 12px; line-height: 1.45; }
+    .dispatch-draft dt { color: #c5ab7c; }
+    .dispatch-draft dd { margin: 0; }
+    .dispatch-effect, .dispatch-warning { font-size: 13px; line-height: 1.55; margin: 7px 0; }
+    .dispatch-effect { color: #cedbc5; }
+    .dispatch-warning { color: #ebbf83; }
+    .dispatch-impact { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 11px; }
+    .dispatch-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+    .dispatch-actions button { font: inherit; font-size: 12px; padding: 6px 9px; border: 1px solid #816d4b; background: #211f18; color: #e9e0cc; cursor: pointer; }
+    .dispatch-actions .seal-order { border-color: #c78d76; background: #783c31; color: #fff0dc; }
+    .dispatch-actions .seal-order:disabled { opacity: .48; cursor: default; }
+    .fp { color: #8fae9b; }
+    .fm { color: #c98a78; }
+
+    /* ---------- stage caption ---------- */
+    #caption {
+      position: absolute; left: 0; right: 0; bottom: 30px; text-align: center;
+      font-size: 21px; letter-spacing: 0.32em; color: #e8ddc4;
+      text-shadow: 0 2px 20px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.9);
+      opacity: 0; transition: opacity 0.9s; pointer-events: none;
+    }
+    #caption.on { opacity: 0.92; }
+    #caption small { display: block; font-size: 12px; letter-spacing: 0.3em; color: #a9a292; margin-top: 7px; }
+
+    /* ---------- modal ---------- */
+    #modal {
+      position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center;
+      background: linear-gradient(180deg, rgba(4, 6, 8, 0) 0%, rgba(4, 6, 8, 0.26) 38%, rgba(3, 5, 7, 0.84) 100%);
+      padding: 0 18px 16px;
+    }
+    #modal .card {
+      width: min(880px, 96vw); max-height: 68vh; overflow-y: auto;
+      padding: 20px 30px 18px; position: relative;
+      background: linear-gradient(180deg, rgba(18, 24, 32, 0.96), rgba(8, 11, 15, 0.97) 72%);
+      border: 1px solid rgba(207, 174, 116, 0.34);
+      box-shadow: 0 -6px 50px rgba(0, 0, 0, 0.55), 0 24px 70px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 240, 210, 0.06);
+      animation: cardin 0.35s ease-out;
+    }
+    /* 对白 */
+    .dlgs { margin: 10px 0 14px; display: flex; flex-direction: column; gap: 8px; }
+    .dlg { display: grid; grid-template-columns: 92px 1fr; gap: 12px; align-items: start; }
+    .dlg .who { font-size: 12px; letter-spacing: 0.14em; color: #cfc6b0; text-align: right; padding-top: 6px; white-space: nowrap; }
+    .dlg .who::after { content: ""; display: block; height: 1px; margin-top: 5px; background: currentColor; opacity: 0.28; }
+    .dlg p { margin: 0; font-size: 14.5px; line-height: 1.95; color: #ded7c7; padding: 2px 0 6px 12px; border-left: 1px solid rgba(255, 255, 255, 0.10); }
+    .dlg[data-camp="士绅"] .who { color: #cfa96b; }
+    .dlg[data-camp="农户"] .who { color: #9fbd8b; }
+    .dlg[data-camp="商贾"] .who { color: #8fb4c6; }
+    .dlg[data-camp="流民"] .who { color: #d08a76; }
+    .dlg[data-camp="河工"] .who { color: #b5a98c; }
+    .dlg[data-camp="官"] .who { color: #e2d09c; }
+    .dlg[data-camp="吏"] .who { color: #b9b2a0; }
+    /* 人物登场与逐拍对白 */
+    #modal .stage { font-size: 12px; line-height: 1.85; color: #9b927f; font-style: italic; letter-spacing: 0.03em; margin: 0 0 8px; }
+    #modal .decision-brief { margin: 12px 0; padding: 8px 12px; border-left: 2px solid #b69258; background: #b6925819; color: #eee1c8; font-size: 14px; line-height: 1.75; }
+    .dlg { transition: opacity 0.25s; }
+    .dlg.past, .cast-intro.past { opacity: 0.5; }
+    .dlg-who { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+    .thumb { display: block; width: 38px; height: 46px; }
+    .thumb .bust { display: block; width: 100%; height: 100%; }
+    .cast-intro {
+      display: grid; grid-template-columns: 92px 1fr; gap: 15px; align-items: center;
+      padding: 11px 14px 13px; margin: 2px 0;
+      border: 1px solid rgba(207, 174, 116, 0.2); border-left: 2px solid rgba(207, 174, 116, 0.65);
+      background: linear-gradient(90deg, rgba(207, 174, 116, 0.07), rgba(255, 255, 255, 0.012));
+      transition: opacity 0.25s;
+    }
+    .cast-intro[data-camp="农户"] { border-left-color: #93ad7c; }
+    .cast-intro[data-camp="商贾"] { border-left-color: #86aebe; }
+    .cast-intro[data-camp="流民"] { border-left-color: #b98c74; }
+    .cast-intro[data-camp="河工"] { border-left-color: #b7a98a; }
+    .cast-intro[data-camp="官"] { border-left-color: #d5b978; }
+    .cast-intro[data-camp="吏"] { border-left-color: #b0a894; }
+    .cast-art { width: 92px; height: 111px; }
+    .cast-art .bust { display: block; width: 100%; height: 100%; }
+    .cast-role { font-size: 10.5px; letter-spacing: 0.24em; color: #9d937f; }
+    .cast-name { font-size: 21px; letter-spacing: 0.2em; color: #eadfc6; margin: 3px 0 5px; }
+    .cast-line { margin: 0; font-size: 12.5px; line-height: 1.8; color: #b7ae9b; }
+    .cast-terms { margin: 7px 0 0; font-size: 12px; line-height: 1.8; color: #9d9480; }
+    .dlg-next { display: flex; align-items: center; gap: 12px; margin: 4px 0 2px 104px; }
+    .dlg-next .beatno { font-size: 10.5px; letter-spacing: 0.1em; color: #7f7767; margin-right: auto; }
+    .dlg-next .next { font: inherit; font-size: 12.5px; letter-spacing: 0.18em; color: #1a1610; border: 0; cursor: pointer; padding: 7px 19px; background: linear-gradient(180deg, #d8b877, #ae8d51); }
+    .dlg-next .next:hover { filter: brightness(1.07); }
+    .dlg-next .skip { font: inherit; font-size: 11px; letter-spacing: 0.12em; color: #8f8878; background: none; border: 0; cursor: pointer; }
+    .dlg-next .skip:hover { color: #d8cfba; }
+    button.thumb { background: none; border: 0; padding: 0; cursor: pointer; }
+    button.thumb:hover { filter: brightness(1.18); }
+    /* 人物小传：点小像再看一遍 */
+    #cast-pop { position: fixed; inset: 0; z-index: 46; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(4, 6, 8, 0.72); }
+    #cast-pop .sheet { position: relative; width: min(440px, 92vw); padding: 24px; background: linear-gradient(160deg, #1b2228, #0c1014 72%); border: 1px solid rgba(207, 174, 116, 0.42); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.8); }
+    #cast-pop .x { position: absolute; top: 4px; right: 6px; font: inherit; font-size: 19px; line-height: 1; background: none; border: 0; color: #a79e8b; cursor: pointer; padding: 7px 10px; }
+    #cast-pop .x:hover { color: #eadfc6; }
+    #cast-pop .cast-intro { border: 0; background: none; padding: 0; grid-template-columns: 96px 1fr; }
+    #cast-pop .cast-art { width: 96px; height: 116px; }
+    #cast-pop .hint { margin: 14px 0 0; font-size: 11px; letter-spacing: 0.08em; color: #7f7767; }
+    @media (max-width: 620px) {
+      .cast-intro { grid-template-columns: 64px 1fr; gap: 10px; }
+      .cast-art { width: 64px; height: 78px; }
+      .dlg-next { margin-left: 0; }
+    }
+    #modal .narr { font-size: 12.5px; line-height: 1.9; color: #a49d8d; margin: -4px 0 12px; letter-spacing: 0.02em; }
+    /* 不用 opacity 做入场：WebView 里动画可能被冻结在首帧，卡片就会整块看不见。 */
+    @keyframes cardin { from { transform: translateY(12px) scale(0.995); } to { transform: none; } }
+    #modal .kicker { font-size: 11px; letter-spacing: 0.46em; color: var(--red); }
+    #modal h3 { font-size: 27px; margin: 9px 0 4px; letter-spacing: 0.16em; font-weight: 500; }
+    #modal blockquote {
+      margin: 12px 0 14px; padding: 3px 0 3px 13px;
+      border-left: 2px solid rgba(207, 174, 116, 0.45);
+      color: #b3ab9a; font-size: 13px; line-height: 1.9;
+    }
+    #modal blockquote cite { display: block; text-align: right; font-style: normal; font-size: 11px; color: var(--dim); letter-spacing: 0.14em; margin-top: 3px; }
+    .story-evidence { margin: 8px 0 11px; color: #d5bd8d; font-size: 12px; }
+    .story-evidence summary { width: fit-content; padding: 5px 0; cursor: pointer; }
+    #modal .story-evidence blockquote { margin: 3px 0 7px; font-size: 12px; }
+    #modal p.body { font-size: 14.5px; line-height: 2.05; color: #d9d2c2; margin: 0 0 16px; }
+    .opt {
+      display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer;
+      padding: 10px 14px; margin-top: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.025);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .opt:hover:not(:disabled) { background: rgba(207, 174, 116, 0.1); border-color: rgba(207, 174, 116, 0.5); }
+    .opt:disabled { opacity: 0.35; cursor: not-allowed; }
+    .opt .ol { font-size: 15.5px; letter-spacing: 0.12em; }
+    .opt .od { font-size: 11.5px; color: var(--dim); margin-top: 3px; letter-spacing: 0.04em; line-height: 1.6; }
+    .opt .ofac { margin-left: 7px; display: inline-flex; gap: 6px; font-size: 10.5px; }
+
+    /* ---------- veil (intro / ending) ---------- */
+    #veil {
+      position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(ellipse at 50% 45%, rgba(7, 10, 14, 0.74), rgba(3, 5, 7, 0.96));
+      padding: 24px; overflow-y: auto;
+    }
+    #veil .inner { width: min(660px, 94vw); text-align: center; padding: 10px; }
+    #veil .epi { font-size: 12.5px; letter-spacing: 0.34em; color: var(--dim); line-height: 2; }
+    #veil h1 { font-size: clamp(40px, 6vw, 62px); letter-spacing: 0.42em; font-weight: 500; margin: 18px 0 8px; text-indent: 0.42em; }
+    #veil .sub { font-size: 13px; letter-spacing: 0.5em; color: var(--gold); text-indent: 0.5em; }
+    #veil .lead { font-size: 14px; line-height: 2.15; color: #c3bbaa; margin: 26px auto 0; max-width: 520px; text-align: justify; }
+    #veil .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 26px 0 6px; }
+    #veil .stats div { border: 1px solid rgba(207, 174, 116, 0.16); padding: 10px 6px; background: rgba(10, 13, 17, 0.92); }
+    #veil .stats b { display: block; font-size: 22px; font-weight: 500; color: #eadfc8; }
+    #veil .stats span { font-size: 11px; letter-spacing: 0.24em; color: var(--dim); }
+    #veil .home-actions > button, #veil-inner > button {
+      font: inherit; margin-top: 30px; cursor: pointer; font-size: 15px; letter-spacing: 0.42em; text-indent: 0.42em;
+      padding: 13px 42px; color: #14110c; border: 0;
+      background: linear-gradient(180deg, #dcbc7c, #b08f52);
+      box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 246, 224, 0.55);
+    }
+    #veil .home-actions > button:hover, #veil-inner > button:hover { filter: brightness(1.07); }
+    #veil .rank { font-size: 15px; letter-spacing: 0.3em; color: var(--gold); margin: 20px 0 0; }
+    #veil .tale { font-size: 13.5px; line-height: 2.1; color: #bdb5a4; margin: 18px auto 0; max-width: 560px; text-align: justify; }
+    .end-records { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; margin: 12px 0 0; padding: 0; list-style: none; }
+    .end-records li { border: 1px solid #ab7c64; color: #edc5ad; background: #4b2927; font-size: 12px; padding: 5px 9px; }
+    .hidden { display: none !important; }
+    #time-controls { margin-left:auto; display:flex; gap:5px; white-space: nowrap }
+    #time-controls button { font: inherit; padding:7px 11px; cursor:pointer; color:#eadbbe; border:1px solid #8c744b; background:#24241f; }
+    #time-controls button:hover:not(:disabled),#time-controls button[aria-pressed="true"] { background:#55442d; }
+    #time-controls button:disabled { opacity:.4; cursor:default }
+    #council-launch[data-concern="true"]::after { content: ""; display: inline-block; width: .42em; height: .42em; margin-left: .38em; border-radius: 50%; background: #e99c79; vertical-align: .13em; }
+    #neighbors-launch[data-concern="true"]::after { content: ""; display: inline-block; width: .42em; height: .42em; margin-left: .38em; border-radius: 50%; background: #e99c79; vertical-align: .13em; }
+    /* ---------- 邻县簿 ---------- */
+    .nb-card { margin: 0 0 10px; padding: 9px 10px 10px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.02); }
+    .nb-card.hot { border-color: rgba(217, 164, 65, 0.45); background: rgba(217, 164, 65, 0.06); }
+    .nb-card header { display: flex; align-items: baseline; gap: 8px; }
+    .nb-card header b { font-size: 15px; font-weight: 500; letter-spacing: 0.16em; color: #ecdfc1; }
+    .nb-card header span { font-size: 9.5px; color: #8d8573; letter-spacing: 0.06em; }
+    .nb-card header em { margin-left: auto; font-style: normal; font-size: 10px; color: #a9c3ad; white-space: nowrap; }
+    .nb-card.hot header em { color: #d8b878; }
+    .nb-officer { margin: 6px 0 4px; font-size: 11px; color: #9aa294; letter-spacing: 0.1em; }
+    .nb-ask { margin: 0 0 5px; font-size: 12px; line-height: 1.75; color: #d6cdb8; }
+    .nb-cost { margin: 0 0 7px; font-size: 10.5px; color: #8e9a8c; letter-spacing: 0.02em; }
+    .nb-actions { display: flex; gap: 6px; }
+    .nb-actions button { font: inherit; font-size: 11.5px; padding: 5px 12px; cursor: pointer; color: #14110c; border: 0; background: linear-gradient(180deg, #dcbc7c, #b08f52); letter-spacing: 0.14em; }
+    .nb-actions button.ghost { background: none; color: #b0a793; border: 1px solid rgba(255, 255, 255, 0.16); }
+    .nb-actions button:disabled { filter: grayscale(0.6) brightness(0.65); cursor: default; }
+    .nb-due { margin: 7px 0 0; font-size: 10px; color: #8a8f84; }
+    .nb-quiet { margin: 4px 0 0; font-size: 11px; color: #9a9384; line-height: 1.7; }
+    #time-controls #endday { color:#1c1a13; background:linear-gradient(180deg,#ddc189,#b99d61); letter-spacing:.03em; text-indent:0; }
+    #watchboard { padding:7px 13px 9px; background:rgba(14,20,23,.91); border:1px solid var(--line); }
+    .watch-head { display:flex; align-items:center; justify-content:space-between; margin:0 0 5px; color:#cbc2a6; font-size:11px; }
+    .watch-head strong { font-size:11px; color:var(--gold); letter-spacing:.2em; }
+    .dial { height:7px; position:relative; margin:0 3px 0; background:linear-gradient(90deg,#222c47 0%,#36425b 17%,#9c7853 24%,#a99972 52%,#ad8356 71%,#323d5f 82%,#222c47 100%); }
+    .dial::after { content:""; position:absolute; inset:0; background:repeating-linear-gradient(90deg,transparent 0 calc(100% / 24 - 1px),#131a20b0 calc(100% / 24 - 1px) calc(100% / 24)); }
+    #day-hand { position:absolute; top:-3px; bottom:-3px; left:var(--at,25%); width:2px; background:#fff3cc; box-shadow:0 0 7px #efbf65; z-index:1; transition:left .62s ease; }
+    .dial-hours { display:flex; justify-content:space-between; padding:3px 0 5px; color:#aca798; font:10px ui-monospace,monospace; }
+    #work-lines { display:grid; gap:5px; grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .work { display:flex; gap:8px; align-items:center; position:relative; overflow:hidden; isolation:isolate; padding:5px 8px; color:#c1bdac; background:#ffffff05; border:1px solid #ffffff0e; font-size:11px; }
+    .work i { z-index:-1; position:absolute; inset:0 auto 0 0; background:#9a754d35; }
+    .work.boat i { background:#49787955; }
+    .work b { color:#e1d5b8; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:500 }
+    .work small,.work span { font-size:10px; white-space:nowrap; }
+    .work span { margin-left:auto; }
+    .work.working { border-color:#b5a36a70 }
+    #river-board { max-width:min(410px,100%); width:100%; position:absolute; left:50%; bottom:11%; transform:translateX(-50%); border:1px solid #9677499e; border-radius:2px; background:linear-gradient(160deg,#22251fea,#111b1fe8); pointer-events:auto; padding:8px 11px 4px; box-shadow:0 10px 28px #0009; }
+    #river-board[data-light="night"] { background:linear-gradient(160deg,#1a1c28ed,#0c1921eb); }
+    #river-signal { display:block; font-size:11px; letter-spacing:0; color:#efc787; margin-top:3px; }
+    #river-signal:empty { display:none }
+    #river-board h2 { margin:0 0 6px; font-size:12px; font-weight:500; letter-spacing:.22em; color:#dfc88e; }
+    .banks { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; }
+    .bank { font:inherit; padding:5px 3px; background:#a4a48a14; color:#e2dabe; border:1px solid #bfab7444; cursor:pointer; font-size:11px; white-space:nowrap; }
+    .bank:hover:not(:disabled),.bank:focus-visible { background:#b89d6566; }
+    .bank:disabled { cursor:default; opacity:.65; }
+    .bank[data-state="warning"] { color:#ffd1a0; border-color:#d69251; animation: bank-risk 2.4s ease-in-out infinite; }
+    .bank[data-state="working"] { color:#f6de91; border-bottom:2px solid #ceae64; }
+    @keyframes bank-risk { 50% { box-shadow: inset 0 0 9px #c96d4d55 } }
+    .water-stroke { stroke:#9e9264; stroke-dasharray:8 5; animation: inkrun 3s linear infinite; opacity:calc(.52 + var(--crest,0) * .46); }
+    @keyframes inkrun { to { stroke-dashoffset:-26; } }
+    #river-board { max-width:min(452px,100%); bottom:7%; padding:9px 11px 7px; background:linear-gradient(140deg,#333b2cf2,#171d20f2); }
+    .survey { position:relative; height:auto; aspect-ratio:420/190; overflow:hidden; border:1px solid #b39a6157; background:#1b2625; }
+    .survey svg { display:block; width:100%; height:100%; }
+    .survey .banks { position:absolute; inset:0; display:block; }
+    .survey .bank { position:absolute; transform:translate(-50%,-50%); border-radius:2px; background:#1a201fe8; font-size:11px; line-height:1.2; padding:3px 5px; }
+    .bank-mark { color:#ffd796; font-size:9px; margin-left:2px; }
+    .bank-mark:empty { display:none }
+    .bank[data-state="warning"] .bank-mark { color:#ffbb93; }
+    .survey .camp-lamps { opacity:0; }
+    #river-board[data-camp="lit"] .camp-lamps { opacity:.8; }
+    #river-board[data-camp="lit"][data-light="night"] .camp-lamps { opacity:1; filter:drop-shadow(0 0 4px #f0ad65); }
+    #river-boat { opacity:var(--boat-on,0); transition:transform .72s ease,opacity .5s; filter:drop-shadow(0 0 4px #f3c789); }
+    .survey .boat-hull { fill:#251e15; stroke:#f2d391; stroke-width:1.05; }
+    #mouth-controls { border-top:1px solid #b5985b50; margin-top:5px; padding-top:6px; display:grid; gap:5px; }
+    #mouth-steps { display:flex; flex-wrap:wrap; gap:5px; padding:0; margin:0; list-style:none; }
+    #mouth-steps li { padding:3px 6px; color:#b4ad9c; border:1px solid #706651; font-size:11px; }
+    #mouth-steps li[aria-current] { color:#2c2619; background:#e1c18a; border-color:#e1c18a; }
+    #mouth-steps li.complete { color:#c8e3c4; border-color:#7e9b77; }
+    #mouth-guide { margin:0; color:#ddd3bb; font-size:12px; line-height:1.5; }
+    .mouth-actions { display:flex; flex-wrap:wrap; gap:6px; }
+    #mouth-state { font-size:11px; color:#e0cea8; }
+    #mouth-work { color:#eeddba; background:#57482c; border:1px solid #b3975d; padding:4px 7px; font:inherit; font-size:11px; white-space:nowrap; cursor:pointer; }
+    #mouth-work:disabled { opacity:.58; cursor:default; }
+    #veil .home-actions > button.trial { padding-inline:15px; font-size:13px; letter-spacing:.12em; margin-left:8px; background:transparent; border:1px solid #bba36a; color:#e6d4a5; }
+    #caption { z-index:2; bottom:0; }
+    @media(max-height:620px){#river-board{bottom:4%}.survey{max-height:146px}}
+    @media(prefers-reduced-motion:reduce){#river-boat{transition:none;}}
+    @media(max-width:820px) { #top { flex-wrap:wrap; } #time-controls { flex-wrap:wrap; justify-content:flex-end; } #clock { order:0 } #river-board { bottom:8%; padding:6px; } #work-lines { gap:3px; } .work { gap:4px; padding:4px; } .work span { display:none; } }
+    @media(max-height:670px) { #river-board { bottom:10%; } }
+    @media(prefers-reduced-motion:reduce) { #day-hand { transition:none; } .bank,.water-stroke {animation:none;} }
+    #hint { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); font-size: 11px; letter-spacing: 0.26em; color: rgba(230, 223, 208, 0.35); pointer-events: none; }
+    #places { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; gap: 4px; pointer-events: auto; z-index: 3; }
+    #places button { font: inherit; font-size: 11.5px; letter-spacing: 0.24em; text-indent: 0.24em; color: #c8bfa6; padding: 4px 13px; background: rgba(10, 14, 18, 0.55); border: 1px solid rgba(207, 174, 116, 0.22); cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+    #places button:hover { background: rgba(207, 174, 116, 0.14); }
+    #places button[aria-pressed="true"] { color: #f2e5c6; border-color: rgba(207, 174, 116, 0.62); background: rgba(207, 174, 116, 0.17); }
+
+    @media (max-width: 1000px) {
+      #ui { padding: 8px 10px; gap: 8px; }
+      #main { gap: 8px; }
+      #left { width: 232px; }
+      #right { width: 296px; }
+      #top { gap: 12px; padding: 7px 12px; }
+      .brand-text b { font-size: 16px; letter-spacing: 0.14em; }
+      .brand-text small { display: none; }
+      #clock { gap: 8px; }
+      #day { font-size: 15px; }
+      #date, #weather { font-size: 11.5px; letter-spacing: 0.1em; }
+      #mood { font-size: 11.5px; }
+      #court { font-size: 11.5px; }
+      #endday { padding: 8px 15px; font-size: 13px; letter-spacing: 0.18em; }
+      .panel { padding: 9px 10px 10px; }
+      .stat { padding: 3px 0; font-size: 12px; }
+      .stat b { font-size: 13px; }
+      .g { margin-bottom: 7px; }
+      .fac { font-size: 9.5px; padding: 1px 4px; }
+      .verdict { font-size: 11px; }
+      .market b { font-size: 13.5px; }
+      .order-line { font-size: 13px; }
+      .dispatch-draft { padding: 8px; }
+    }
+    @media (max-width: 570px) {
+      .order-line { grid-template-columns: 1fr; }
+      .order-line small { text-align: left; }
+    }
+    #glossary-launch.has-new-stars { border-color: #dbc084; box-shadow: inset 0 0 9px #e8c37150; }
+    #glossary-launch.has-new-stars::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: #f4d48f; box-shadow: 0 0 7px #f4d48f; }
+  </style>
+  <link rel="stylesheet" href="./assets/art/visual.css">
+  <link rel="stylesheet" href="./assets/art/folio.css">
+  <link rel="stylesheet" href="./assets/art/layout.css">
+  <link rel="stylesheet" href="./assets/guide/attention.css">
+  <link rel="stylesheet" href="./assets/guide/river-desk.css">
+  <link rel="stylesheet" href="./assets/guide/handbook.css">
+  <link rel="stylesheet" href="./assets/guide/mechanisms.css">
+  <script type="module" src="./assets/guide/mechanisms.js"></script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <canvas id="painted-scene" aria-hidden="true" hidden></canvas>
+
+  <div id="ui">
+    <header id="top">
+      <div id="brand"><button type="button" class="magistrate" data-act="cast" data-id="顾衡" aria-label="查看知县顾衡"><span class="bust painted-portrait" data-portrait-set="xiangfu" data-portrait="2" aria-hidden="true"></span></button><div class="brand-text"><b>百日雨</b><small>黄河 · 祥符</small></div></div>
+      <div id="clock"><b id="day">第 1 天</b><span id="date">五月初一</span><span id="weather">霪雨</span><b id="hour-label">06:00</b><span id="hour-name">拂晓</span></div>
+      <div id="track"><i></i></div>
+      <div id="header-metrics">
+        <div id="mood" title="民心是全城的读数，单方积怨要另看议事。逢第 9、18 日等结算时，民心低于 34 会有人离城。若全城民心低于 35 且有一方信任低于 12，会提前民变。"><button type="button" class="mechanism-metric" data-mechanism-open="morale" aria-haspopup="dialog">民心 <b id="moodv">62</b></button><small id="moodtag"></small></div>
+        <div id="court" title="第 12 日起可请赈。拨付后隔 12 日可再请。朝誉满 45 可递奏，未到 60 折减，60 起足额，65 起从优。低于 15 有罢官之虞。"><button type="button" class="mechanism-metric" data-mechanism-open="court" aria-haspopup="dialog">朝誉 <b id="courtv">58</b></button><small id="courttag"></small></div>
+        <div id="apbox" title="每日可发三件差事，南门急船不占此数"><button type="button" class="mechanism-metric" data-mechanism-open="work" aria-haspopup="dialog">可发 <b id="ap">3</b> 差</button></div>
+      </div>
+      <div id="time-controls">
+        <button id="next-hour" data-act="hour" title="候一小时">候一小时</button>
+        <button id="auto-time" data-act="autoplay" aria-pressed="false" title="时辰自动走；遇急报和差事办完会停">行时</button>
+        <button id="endday" data-act="end" title="候至回报、险情或子正">候至有事</button>
+      </div>
+
+      <button type="button" id="help-launch" class="handbook-launch" data-lead-open aria-label="知县一本通 · 新手指引" aria-haspopup="dialog" aria-controls="lead-dialog"><i aria-hidden="true"></i><span><b>知县一本通</b><small>新手指引</small></span></button>
+    </header>
+
+    <section id="verification-trial" class="hidden" aria-label="机制实操核验">
+      <div class="trial-head">
+        <div><p class="trial-kind">独立核验局 · 预设初始局势</p><h2 id="verification-trial-title"></h2></div>
+        <a href="?">返回标题</a>
+      </div>
+      <p id="verification-trial-next" role="status"></p>
+      <div id="verification-trial-values"></div>
+      <div class="trial-commands">
+        <button id="verification-trial-hour" type="button" data-act="hour">过一小时，等夜结</button>
+        <button id="verification-trial-order" type="button" data-act="guide-order" data-i="2" data-id=""></button>
+        <button id="verification-trial-wait" type="button" data-act="end">候至回报</button>
+        <button id="verification-trial-receipt" type="button" data-act="verification-receipt" aria-haspopup="dialog">看这笔办结回执</button>
+      </div>
+    </section>
+
+    <section id="county-board" class="hidden" aria-label="签押案头">
+      <div id="county-priority"></div>
+      <button type="button" id="folio-latest" class="county-archive hidden" data-act="folio-latest" aria-haspopup="dialog">
+        <strong id="folio-latest-title">最新回报</strong><span id="folio-latest-result"></span><span aria-hidden="true">›</span>
+      </button>
+      <details id="case-desk">
+        <summary><strong>签押案头</strong> <span id="desk-count"></span></summary>
+        <div class="desk-sheet">
+          <div class="desk-tabs" role="tablist" aria-label="案头文书">
+            <button id="desk-pending-tab" type="button" role="tab" aria-selected="true" aria-controls="desk-pending" data-desk-tab="pending">待办</button>
+            <button id="desk-risk-tab" type="button" role="tab" aria-selected="false" aria-controls="desk-risk" data-desk-tab="risk" tabindex="-1">预警 <span id="campaign-risk-count"></span></button>
+            <button id="desk-receipts-tab" type="button" role="tab" aria-selected="false" aria-controls="desk-receipts" data-desk-tab="receipts" tabindex="-1">回执</button>
+          </div>
+          <section id="desk-pending" role="tabpanel" aria-labelledby="desk-pending-tab">
+            <div id="county-leads"></div>
+            <div id="desk-other-pending"></div>
+          </section>
+          <section id="desk-risk" role="tabpanel" aria-labelledby="desk-risk-tab" hidden>
+            <section id="campaign-risk-board" class="hidden" aria-label="当值预警">
+              <ol id="campaign-risk-list"></ol>
+            </section>
+            <p id="desk-risk-empty">眼下没有需要提示的预警。</p>
+          </section>
+          <section id="desk-receipts" role="tabpanel" aria-labelledby="desk-receipts-tab" hidden>
+            <div class="county-shelf">
+          <button type="button" class="county-archive account-alert hidden" id="account-alert" data-accounts-open data-act="accounts-read" data-id="alert" aria-haspopup="dialog"></button>
+              <button type="button" class="county-archive" id="county-book-launch" data-act="county-book" aria-haspopup="dialog">查阅县务回执</button>
+              <button type="button" class="county-archive" data-accounts-open data-act="accounts-read" aria-haspopup="dialog">查看钱粮账</button>
+            </div>
+          </section>
+        </div>
+      </details>
+    </section>
+    <nav id="humanities-nav" aria-label="查词、查史与读图">
+      <button id="glossary-launch" type="button" class="glossary-launch" data-gloss-launch aria-haspopup="dialog">河防星图</button>
+      <button type="button" data-archive aria-haspopup="dialog">史料志</button>
+      <button type="button" data-atlas-open="opening" aria-haspopup="dialog">祥符舆图</button>
+    </nav>
+
+    <main id="main">
+      <section id="field-guide" class="panel hidden" aria-label="到任指引" aria-live="polite"></section>
+      <section id="stage">
+        <header class="scene-head">
+          <div class="scene-imprint"><span id="scene-name">祥符 · 河埠</span><span id="hint">黄河水声</span></div>
+          <div id="places" role="group" aria-label="去处">
+            <button id="place-0" data-act="scene" data-i="0" aria-pressed="true" title="河埠与四段堤">堤上</button>
+            <button id="place-1" data-act="scene" data-i="1" aria-pressed="false" title="县署公堂">衙内</button>
+            <button id="place-2" data-act="scene" data-i="2" aria-pressed="false" title="城门街巷">市井</button>
+          </div>
+        </header>
+        <section id="river-board" aria-labelledby="river-board-title">
+          <header class="river-board-head">
+            <div><h2 id="river-board-title">守祥符到第一百日</h2><p id="river-goal-status"></p></div>
+          </header>
+          <div id="river-command" aria-label="河道实测与上游预报"></div>
+          <details id="river-chart">
+            <summary><span class="river-chart-open">展开河防图</span><span class="river-chart-close">收起河防图</span></summary>
+             <div class="river-map">
+              <div class="survey river-plate">
+              <img class="river-painting" src="./assets/art/river-defense-plate-v2.jpg" alt="北朝上的游戏河防图。西堤、北堤、东堤沿黄河南岸。南薰门在城墙上，城外隔着一带田地才是南堤。">
+              <svg class="river-overlay" viewBox="0 0 420 187" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <path id="river-current" d="M18 83C92 103 147 99 207 80S322 51 405 29"/>
+                  <pattern id="river-flood-lines" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(31)">
+                    <path d="M1 0v5" stroke="#eee6bc" stroke-width="1" opacity=".5"/>
+                  </pattern>
+                </defs>
+                <g class="river-floodwash">
+                  <path data-bank="0" d="M73 116q-4 8-19 12l-44 6 12 13 25-3 32-18 5-9z"/>
+                  <path data-bank="1" d="M281 88q-3 10-16 16l-33 10 9 9 28-9 23-18z"/>
+                  <path data-bank="2" d="M374 71q-2 13-24 19l-11 10 24-4 17-11 13-15z"/>
+                  <path data-bank="3" d="M260 165q12-1 25 4l34 6 24 12H205l26-13 20-4z"/>
+                </g>
+                <use href="#river-current" class="river-current-base"/>
+                <use href="#river-current" class="water-stroke"/>
+                <path class="river-current-arrows" d="M105 90l5 3-5 3m101-19 6 1-4 4m120-37 6 2-4 4"/>
+                <g class="camp-lamps" fill="#fff0a8"><circle cx="74" cy="156" r="2"/><circle cx="103" cy="149" r="2"/><circle cx="130" cy="144" r="2"/></g>
+                <g id="river-boat">
+                  <path class="boat-hull" d="M-8 2H9L6 5H-5Z"/>
+                  <path class="boat-cabin" d="M-3 2v-4H4v4z"/>
+                </g>
+              </svg>
+              <span class="river-key river-key-north" aria-hidden="true">北 ↑</span>
+              <span class="river-key river-key-inflow" aria-hidden="true">来水</span>
+              <span class="river-key river-key-refuge" aria-hidden="true">高地安置</span>
+              <div class="banks" aria-label="点堤发工">
+                <button class="bank" id="bank-0" data-act="field-dike" data-i="0" style="--point-x:73;--point-y:116">西堤<span class="bank-mark" id="bank-mark-0"></span></button>
+                <button class="bank" id="bank-1" data-act="field-dike" data-i="1" style="--point-x:281;--point-y:88">北堤<span class="bank-mark" id="bank-mark-1"></span></button>
+                <button class="bank" id="bank-2" data-act="field-dike" data-i="2" style="--point-x:374;--point-y:71">东堤<span class="bank-mark" id="bank-mark-2"></span></button>
+                <button class="bank" id="bank-3" data-act="field-dike" data-i="3" style="--point-x:260;--point-y:165">南堤<span class="bank-mark" id="bank-mark-3"></span></button>
+              </div>
+              <button type="button" class="river-gate" style="--point-x:301;--point-y:138" data-atlas-open="gate" aria-haspopup="dialog" aria-label="在舆图查看南薰门">南薰门</button>
+            </div>
+              <p class="river-plate-credit">调度绘景 · 四处堤段为游戏分区</p>
+             </div>
+            <div id="river-compare" aria-label="四段堤防水线对比"></div>
+            <details class="forecast-detail" id="levee-conditions">
+              <summary>堤身浸透与三日雨势</summary>
+              <p class="bank-legend">浸透用 0–100 表示。堤脚渗水带沙、夜里有闷响，都值得巡验。</p>
+              <div id="gauge-detail"></div>
+              <div id="rain-outlook" aria-label="三日雨势"></div>
+              <details class="bank-rules">
+                <summary>什么会使堤决口</summary>
+                <dl>
+                  <div><dt>雨势和洪峰抬水</dt><dd>本地大雨使水持续涨，上游洪峰到来时会陡涨。各段迎水还按地段和堤身隐患折算。</dd></div>
+                  <div><dt>迎水高过堤顶</dt><dd>余量为零时水齐堤顶。再涨就会漫顶，逐时决口风险显著上升。增筑、浚河或开渠可增加余量。</dd></div>
+                  <div><dt>堤脚先失稳</dt><dd>浸透越深，堤身消耗越快。裂缝和赶筑的新土也会增险，水还在堤顶下时仍须巡验。</dd></div>
+                </dl>
+              </details>
+            </details>
+          </details>
+          <p id="river-signal" aria-live="polite"></p>
+          <div id="gate-prep" class="hidden">
+            <span id="gate-prep-state"></span>
+            <button type="button" id="gate-prep-button" data-act="gate-prep">转砖近埠</button>
+          </div>
+          <div id="mouth-controls" class="hidden">
+            <ol id="mouth-steps" aria-label="堵口工序"></ol>
+            <span id="mouth-state" aria-live="polite"></span>
+            <p id="mouth-guide"></p>
+            <div class="mouth-actions">
+              <button id="mouth-work" data-act="mouth-work">挂缆 · 8小时</button>
+              <button id="mouth-buy" type="button" class="hidden" data-act="guide-order" data-id="buyfascines" data-i="0">查看买料拟批</button>
+            </div>
+          </div>
+        </section>
+        <section id="field-reading" aria-label="此地的历史词汇">
+            <span>随景释词</span>
+            <div id="field-terms"></div>
+            <button id="field-route" type="button" data-gloss-launch aria-haspopup="dialog"></button>
+          </section>
+        <div id="caption" aria-live="polite"></div>
+      </section>
+
+      <aside id="right">
+        <section class="supplies-panel" aria-label="备汛存量">
+          <dl class="field-supplies">
+            <div><dt>主仓</dt><dd><button type="button" id="art-grain" class="mechanism-metric" data-mechanism-open="grain" aria-label="看主仓存粮的机制" aria-haspopup="dialog">—</button></dd><dd id="art-grain-cover" title="口粮天数按今夜用量估算。冲仓、临时赈济和人口变化都会改变可支天数。"></dd></div>
+            <div><dt>库银</dt><dd><button type="button" id="art-silver" class="mechanism-metric" data-mechanism-open="silver" aria-label="看库银的机制" aria-haspopup="dialog">—</button></dd><dd id="art-silver-buy"></dd></div>
+            <div><dt>夫役</dt><dd><button type="button" id="art-labor" class="mechanism-metric" data-mechanism-open="labor" aria-label="看可调夫役的机制" aria-haspopup="dialog">—</button></dd></div><div><dt>秸料</dt><dd><button type="button" id="art-bundles" class="mechanism-metric" data-mechanism-open="bundles" aria-label="看秸料的机制" aria-haspopup="dialog">—</button></dd></div>
+          </dl>
+          <div class="treasury-links">
+            <button type="button" id="tax-last" data-mechanism-open="tax" aria-haspopup="dialog">
+              <strong id="tax-last-label">商税每晚入账</strong><span id="tax-estimate"></span>
+            </button>
+            <button type="button" id="accounts-launch" data-accounts-open data-act="accounts-read" aria-haspopup="dialog">查看钱粮账</button>
+          </div>
+        </section>
+        <div id="field-ledgers">
+          <details class="panel field-ledger" id="city-ledger" name="field-ledger">
+            <summary>城中明细</summary>
+            <div id="stats"></div>
+          </details>
+          <details class="panel field-ledger" id="report-ledger" name="field-ledger">
+            <summary>奏报</summary>
+            <div id="log"></div>
+          </details>
+        </div>
+        <section class="panel hidden" id="order-book" aria-labelledby="order-room">
+          <div class="ph"><h2 id="order-room">堤上差务</h2><span class="sub" id="ord-sub"></span></div>
+          <div id="orders"></div>
+          <div id="order-glossary" class="gloss-surface-terms" hidden aria-label="本页差务的星图释词"></div>
+        </section>
+      </aside>
+    </main>
+    <section id="watchboard" aria-label="衙门时牌">
+      <div class="watch-head"><strong>衙门时牌</strong><div class="dial" aria-hidden="true"><i id="day-hand"></i></div><span id="roll-to">距子正 18小时</span></div>
+      <p id="save-error" class="save-error hidden" role="status"></p>
+      <div id="work-lines" aria-label="你的行动与各班差事"></div>
+      <details id="personal-fold">
+        <summary>现场核验</summary>
+        <section id="personal-board" class="hidden" aria-label="现场核验">
+          <div class="personal-head"><strong>你亲办</strong><span id="personal-place"></span><span class="personal-budget">核验不占差令</span></div>
+          <div id="personal-actions"></div>
+          <p id="personal-note" aria-live="polite"></p>
+          <button type="button" class="personal-source" data-archive="R023" aria-haspopup="dialog">史料 · 州县初勘</button>
+        </section>
+      </details>
+    </section>
+    <nav id="desk-navigation" aria-label="衙门案头">
+      <button id="strategy-launch" class="hidden" type="button" data-act="strategy-open" aria-haspopup="dialog">备汛方略</button>
+      <button id="council-launch" type="button" data-act="council" title="同乡绅、农户、商户、棚户和河工商量互助条件">五方议事</button>
+      <button id="neighbors-launch" type="button" data-act="neighbors" title="陈留、封丘、中牟的来函和实际往来结果">邻县</button>
+    </nav>
+  </div>
+
+  <div id="modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="m-title">
+    <div class="card">
+      <header class="event-heading">
+        <div class="gloss-event-head">
+          <div class="kicker case-heading-meta"><span id="m-seal"></span><span id="m-kicker"></span></div>
+          <div class="event-tools">
+            <button type="button" id="event-glossary-launch" class="gloss-link glossary-launch" data-gloss-launch aria-haspopup="dialog">星图</button>
+            <button type="button" id="river-decision-help" class="gloss-chip hidden" data-tour-open="river-choice" aria-haspopup="dialog">怎么看三条河路</button>
+            <button type="button" id="strategy-close" class="hidden" data-act="strategy-close">暂不定，回去办差</button>
+          </div>
+        </div>
+        <h3 id="m-title"></h3>
+      </header>
+      <div class="event-spread">
+        <div class="event-plates">
+          <div id="m-folio"></div>
+          <div id="m-atlas" class="hidden"></div>
+          <details class="story-evidence hidden" id="m-evidence">
+            <summary>史料与改编</summary>
+            <div id="m-evidence-note"></div>
+          </details>
+        </div>
+        <div class="event-reading">
+          <p class="stage" id="m-stage"></p>
+          <div id="m-documents" class="hidden"></div>
+          <p class="narr" id="m-body"></p>
+          <div class="dlgs" id="m-dlg"></div>
+          <p class="decision-brief hidden" id="m-brief"></p>
+          <div id="glossary-context" hidden></div>
+          <div id="m-opts"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="veil" class="hidden"><div class="inner" id="veil-inner"></div></div>
+  <dialog id="lead-dialog" aria-labelledby="lead-title">
+    <header class="handbook-cover">
+      <div>
+        <p>新手指引 · 随时查阅</p>
+        <h2 id="lead-title">知县一本通</h2>
+        <p class="handbook-subtitle">刚到祥符，先学怎么看来报、派差与收回执。</p>
+      </div>
+      <form method="dialog"><button type="submit" class="county-close" aria-label="合上知县一本通">×</button></form>
+    </header>
+    <nav class="handbook-tabs" aria-label="手册目录">
+      <button id="handbook-intro-tab" type="button" data-handbook-page="intro" aria-pressed="true" aria-controls="handbook-intro">到任导览</button>
+      <button type="button" data-handbook-page="mechanisms" aria-pressed="false" aria-controls="handbook-mechanisms">游戏机制详解</button>
+      <button type="button" data-handbook-page="campaign" aria-pressed="false" aria-controls="handbook-campaign">百日安排</button>
+      <button type="button" data-handbook-page="practice" aria-pressed="false" aria-controls="handbook-practice">动手练习</button>
+      <button type="button" data-handbook-page="options" aria-pressed="false" aria-controls="handbook-options">提示设置</button>
+    </nav>
+    <section class="lead-campaign handbook-page" id="handbook-campaign" hidden aria-label="百日安排">
+      <section class="handbook-section" aria-labelledby="campaign-plan-title">
+        <h3 id="campaign-plan-title">这一百日怎么安排</h3>
+        <p>每天先看最险堤段离堤顶还剩几尺，主仓与粮铺分别能撑多久，再看河工、渡船和差房何时空出来。来水、断粮、候诊谁先过线，就先办能在限时前见效的差。每班只能接一件，同时也要看顶栏还可发几差。</p>
+
+        <h4>三种方略怎么选</h4>
+        <div class="campaign-strategies">
+          <details class="campaign-entry">
+            <summary><strong>缮完故堤</strong><span>水先逼一段，先把这段抬高</span></summary>
+            <p><b>先花什么。</b> 支银 500 两，东堤最多当场抬高 5 尺，刚加的新土也会更湿。后来常规加筑在同等工况下多抬两成，新增隐患减半。</p>
+            <p><b>怎么排差。</b> 逐段比余量，谁最先逼顶就补谁。若水还没到顶、堤脚已经冒浑水，先派人巡压。河工忙时由你去点仓、验堤或访棚，渡船还可进粮。</p>
+            <p><b>什么时候换手段。</b> 两三段同时吃紧，或者一段加完还有下一段要赶，单靠每段五小时的加筑可能来不及。看拟批能否提前分洪，先把全线的水位降下一截。</p>
+          </details>
+          <details class="campaign-entry">
+            <summary><strong>开渠分洪</strong><span>多段一起逼顶，先降河水</span></summary>
+            <p><b>先花什么。</b> 支银 900 两，当场约降水 1.8 尺，洼地受水、米价上浮。以后开渠的基准价从 380 两降到 320 两，河工顺利时可退约 6.6 尺。实际价钱和能退几尺水，以拟批为准。</p>
+            <p><b>怎么排差。</b> 开渠占河工六小时，把开工时间往来水前推。在渠还来得及开通时，多段能一起腾出余量。完工后巡险脚，低洼田户另看赈济，留渡船进粮。</p>
+            <p><b>什么时候换手段。</b> 仅一段险，或堤脚正在漏浑水，先花小钱巡护、补这一段。连续开渠会耗银、抬米价，并增加疫势。若断粮更近，先留够下一船粮的银。</p>
+          </details>
+          <details class="campaign-entry">
+            <summary><strong>徙民让水</strong><span>低地居民来不及等修工，先救人</span></summary>
+            <p><b>先花什么。</b> 支银 300 两，把已安置人数补到约全城的 6%，民心当场降 6。以后决口伤亡额外少一成半，同样关系下普通加筑更贵，基准工价从 115 两到 136 两。</p>
+            <p><b>怎么排差。</b> 先认清哪段低路要断。临时再发「迁民高阜」会占渡船五小时，等船回来再排购粮或买料。住棚超过全城人口 5% 就要盯候诊和粥棚，优先把送粥、访病的人分开走。</p>
+            <p><b>什么时候换手段。</b> 迁人保的是人命，险堤仍得巡护。后期若船和银都紧，补仓粮比继续挤向同一处高地更急。待诊持续上升时，走访后分棚减新增，派医药清已有积压。</p>
+          </details>
+        </div>
+        <p class="campaign-note">方略定下以后，日常仍能修堤、分洪、迁人。可暂缓议策，先把来报、现场和钱粮看清。</p>
+
+        <h4>按日程排差</h4>
+        <ol class="campaign-stages">
+          <li><details class="campaign-entry"><summary><strong>第 1–12 日 · 备汛与南门</strong><span>先验东堤，给第十二日留船</span></summary>
+            <ul class="campaign-decisions">
+              <li><b>首日先把险处看实。</b> 接老杜，验断桩和旧绳。堤上只剩几尺余量且河工能赶在来水前完工，就加筑；若是堤脚湿险，先巡压。你去勘验和河工上堤可以并行。</li>
+              <li><b>两封水报到了，决定先动料还是先查。</b> 支 140 两先送料，能减浸透；支 70 两分头复探，先保下库料；撤班暂候不花银，下拨来水时可能赶不上送料。复探回报前，三日雨势和水头栏照样要看。</li>
+              <li><b>来水前算回报时辰。</b> 购塘报占差房三小时，加筑占河工五小时。若涨水前只剩两三小时，赶筑多半晚了，巡压能更早回报，也要准备撤人。</li>
+              <li><b>第十二日给南门留人留船。</b> 「转砖近埠」要河工三小时、银 75 两、夫役 8 人。17:00 前拿到备砖回报，当晚船跑运砖只要一小时；如果没备成，要在先堵门和先接人之间选，北坡仍可并行派人引路。</li>
+            </ul>
+          </details></li>
+          <li><details class="campaign-entry"><summary><strong>第 13–40 日 · 堤工与粮路</strong><span>堤看险脚，粮看两本账</span></summary>
+            <ul class="campaign-decisions">
+              <li><b>水低也要巡堤。</b> 堤身浸透、渗水发浑时，不必等水逼顶再处理。先看两小时巡堤回报，再决定是否花五小时加筑。巡堤减轻险情，加筑才抬高堤顶。</li>
+              <li><b>粮铺转紧时分辨缺在哪里。</b> 「市粮」到约五日会亮预警。主仓薄，先派船「邻境购粮」，八小时后 2,200 石先入主仓。主仓宽裕而铺面缺粮，由差房三小时办「开仓平粜」，调 1,400 石进市面并收回一笔银。买不起粮的住户靠赈粥接济。</li>
+              <li><b>棚里找不到人，先查现址。</b> 旧赈票能核对此前领过什么，依旧棚号送粥可能送空。先走访，按新棚号补发。有余粮想避洪损，先点主仓再留高仓粮，日后需另派差取回。</li>
+              <li><b>邻县和本县抢同一班。</b> 能腾出差房就联测换回水情；本县更急可先递已知险情，后补实测。借船前先排本县购粮与接人，签过约还要按期办成、看回执。</li>
+            </ul>
+          </details></li>
+          <li><details class="campaign-entry"><summary><strong>第 41–74 日 · 汛峰与市粮</strong><span>抢险前后，船和差房都不能排满</span></summary>
+            <ul class="campaign-decisions">
+              <li><b>判断是一段险，还是整条河一起涨。</b> 独一段低，先补那段；多段同时逼顶，六小时内来得及开渠才先降水。库里的秸料留作堵口。真决口时先定河路，依次挂缆、验漏、压实，每步看回报。</li>
+              <li><b>两处都缺粮，先给补仓的船留时辰。</b> 可以把「主仓约 22 夜且市粮约 5 日」当作提早看船期的提醒。市粮到约 3 日、主仓仍有 19 夜以上，才考虑先平粜。若主仓也快见底，先和商贾立约，再让船购粮。官米入主仓，搭船米入铺面；等粮的人买不起米时，另找差房赈粥。若还没资格立约，先安排能保住口粮的差事，再补市粮。</li>
+              <li><b>看到断供就动手。</b> 粮铺连缺三夜、米价达到 0.51 两每石且未有赈粥时，可能出现聚众。平粜能补铺面并止住断供累积，赈粥能先稳住等粮的人。新开局米贵缺货还会伤民心、减商税。粮行信任低于 42，铺面补粮也会更慢，连日平粜前先算这笔人情账。</li>
+              <li><b>病坊来人比看得快，也要分两头办。</b> 连雨会让棚地湿冷，堤未决也可能有病家。待诊 10 人会来报；新开局 18 人起次晨少到 4 至 12 名夫役，连续两夜达 26 人还会推高疫势、伤民心。走访后分棚能缓三夜新增，施药一次可加诊最多 32 人。两项都占差房，先办来得及见效的。</li>
+            </ul>
+          </details></li>
+          <li><details class="campaign-entry"><summary><strong>第 75–100 日 · 秋汛与交接</strong><span>留一夜能救急的人、粮和银</span></summary>
+            <ul class="campaign-decisions">
+              <li><b>末汛来前再量一遍。</b> 河水逼近多段又有六小时工期，先开渠再补最薄的一段。水还低而只有一段堤顶余量小，可先补堤，省下开渠的钱。上游转涨前，给购粮和买料留船。</li>
+              <li><b>缺钱粮，先看朝誉和差房。</b> 请赈最早第 12 日，拨付后隔 12 日，办八小时。朝誉 45 可奏、60 足额、65 从优，领到后扣 9。粮已经少时，「输粟助漕」会先扣 900 石并占船；若朝誉尚够请赈，可把船留给买粮。朝誉低于 15 有罢官风险。</li>
+              <li><b>核过实领才写已付。</b> 把上级准支的数与工人实领的数分开记，先兑有凭据的。百姓还踩着借来的门板送饭时，先验替路再归还；积水退后也要问谁仍住棚、哪片田尚不能种。</li>
+              <li><b>第百日还要结最后一夜。</b> 预留给到期差事的班、银与粮，等做完并看回执，最后再过夜。「完城」需零决口、在城人数至少达到初始人口的 82%、民心至少 50，并避开民变及罢官等败局。没核清的欠账和还没查访的住户会记入交接簿。</li>
+            </ul>
+          </details></li>
+        </ol>
+      </section>
+      <details id="campaign-validated-route" class="campaign-entry">
+        <summary><strong>百日通关实例 · 完城（含结局）</strong><span>同雨情实跑 · 关键批示和账面结果</span></summary>
+        <div class="campaign-example">
+          <p>样本选「缮完故堤」，额外盯市粮与候诊，以正常差务和结算跑到第 100 日。结果为 <b>完城 · 零决口</b>，在城 56,792 口、民心 93、朝誉 53、库银 7,019 两、主仓 7,218 石。</p>
+          <p>下文记了改变后续局势的批示。没有列出的日子照实况接报，险处到线就插班巡堤或加筑。数字为这局的账，逢来报或费用不同时，用上面的条件重新排队。</p>
+          <a class="campaign-replay" href="?guide-trial=hundred" target="_blank" rel="noopener">另开同一雨情的练习局</a>
+          <ol class="campaign-route">
+            <li><details class="campaign-entry" open><summary><strong>第 1–7 日 · 先办眼前的险，再定方略</strong><span>第 7 日晨，最薄堤顶还余 11.2 尺</span></summary>
+              <p>第 1 日 06:00 选「随老杜勘东堤」，并让河工加筑东堤。11:00 回班后补南堤。第 2 日先补北堤，再回东堤。这样首日亲勘和筑堤用的是不同班。</p>
+              <p>第 3 日落签「缮完故堤」，东堤先抬高，另派河工补西堤。第 4 日「两封水报」选「且把人撤回来」保料留库，同时照常巡堤。第 5 日勘过「退单夹层」的现场凭证后选「先派河工护住断桩旁，再报大修」，差房同时做塘报。若眼下无人看堤或浸透已重，第 4 日那笔柳料值不值得省，要重算。</p>
+              <p>第 7 日按塘报看两拨水头，继续补南段。晨账为银 5,010 两、粮 30,157 石。两拨都过完，再按新的堤况排后续守班。</p>
+            </details></li>
+            <li><details class="campaign-entry"><summary><strong>第 12 日 · 一条船兼顾封门和救人</strong><span>南门及时堵住，18 人全部上高地</span></summary>
+              <p>早上巡堤完工，约 08:00 让河工把砖移近埠头。17:00 先派渡船运砖，并派人去北坡拉绳。等 18:00 砖上岸，再把同一条船派去柳树埠接人，21:00 回报获救 18 人，低巷没因这次门洞冲漏进水。</p>
+              <p>若没提前搬砖，17:00 运砖要等到 19:00 才能回船，柳树埠再跑三小时已过断路时限。改为先接人并并行北坡引路，之后运砖还能挡后续的水，但低巷可能已淹。</p>
+            </details></li>
+            <li><details class="campaign-entry"><summary><strong>第 13–32 日 · 分清旧票、现址和到手的粮</strong><span>第 25 日晨，粮 22,447 石，民心 99</span></summary>
+              <p>第 14 日南门水签选高岸接人后闭门。第 17 日对赈票先认旧票、登记新棚号，第 21 日临领后按借住地址面验，第 27 日按现址查粮、补漏领。人搬了仍能领上当日口粮。</p>
+              <p>第 18 日请两铺小批开市、当众验量；第 19 日验船的回程，案里的后续船差可以少一小时。第 25 日把首航拆小批，让县仓和粮行各自签收。粮只订在账上而未卸时，主仓要按实存办。</p>
+            </details></li>
+            <li><details class="campaign-entry"><summary><strong>第 33–56 日 · 先分棚防积压，再平粜与减水</strong><span>第 50 日晨，粮 8,119 石、银 8,796 两</span></summary>
+              <p>第 33、37、41 日，走访后分棚，把候诊新增压下去。第 40 日粮价预警，第 44 日 06:00 先平粜补粮铺；当日汛峰来报，再让棚户离开受冲的墙根。当天河工保水、差房保粮，给渡船留下一班。</p>
+              <p>第 45 日再查棚、分队。第 51 日河水抬高，06:00 开渠。第 56 日 06:00 请赈，把差房上午留给报灾文书。有一段特别险时，先补它通常比开渠便宜。</p>
+            </details></li>
+            <li><details class="campaign-entry"><summary><strong>第 57–74 日 · 河工、粮船与商约错班</strong><span>第 75 日晨，粮回到 9,728 石</span></summary>
+              <p>第 59、64 日派船购粮。第 67 日 06:00 由差房平粜、河工开渠，07:00 与粮行立约并发船。官米到仓，搭船米到铺，日后买粮也能用这份关系。第 74 日再按这个办法安排平粜和购粮，09:00 差房空下来才分棚。</p>
+              <p>第 66 日病棚借后路，选「开背路，定两位交接人」，送饭和问诊分路。巡堤照办时，分棚把这局最高待诊控制在 11 人，未触发点役缺员。待诊逼近 18 人，先算分棚能否及时见效，来不及就施药清积压。</p>
+              <p>市粮仍处于短供时，商约要等到粮船卸货才生效。如果船先被调去运料，照原价先顾最紧的口粮，别把赈济也算成已经办完。</p>
+            </details></li>
+            <li><details class="campaign-entry"><summary><strong>第 75–90 日 · 秋水先降，工钱照实核</strong><span>第 90 日晨，最薄堤顶还余 17.0 尺</span></summary>
+              <p>第 79 日田税呈请缓征，私租另约双方见证。第 81 日再用商约补货，第 82、83 日开渠，其间给分棚留班。第 84 日秋汛来报选「开减水坝，泄之于野」，支银 240 两、降水 5 尺、民心减 5；此时守住城堤比保城外秋田更急。</p>
+              <p>同日「库里有银，手上无领」先分辨旧欠、实兑能核的款。第 86 日一边购粮、一边分棚，第 88 日补市粮与主仓，第 89 日先搭通替路再归还借板。结案时看谁拿到银、哪条路能走、剩余谁还待回访。</p>
+            </details></li>
+            <li><details class="campaign-entry"><summary><strong>第 91–100 日 · 待办留名，走完最后一夜</strong><span>第 100 日结报「完城」</span></summary>
+              <p>第 92 日补塘报，第 94 日交接留钱粮给仍住棚的人，第 96 日再开渠，第 99 日请赈。第 100 日晨亲走最后一处承诺现场。当天仍可能来议事，处理后推进到夜结。</p>
+              <p>第 100 日晨尚有银 7,100 两、粮 7,581 石。完成当日差事、结过最后一夜后才是结报上的银 7,019 两、粮 7,218 石。交接还要看已验与待办清单。</p>
+            </details></li>
+          </ol>
+          <details class="campaign-entry campaign-comparison">
+            <summary><strong>同一场雨改用另外两种方略</strong><span>另两局的结果和遇到的代价</span></summary>
+            <p><b>开渠分洪。</b> 遇到几段一起逼顶先降水，同时按商约补粮并分棚。这局「完城」，零决口、在城 56,837 口、民心 99、朝誉 78，余粮 6,911 石，库银 3,671 两。临近末汛要给下一船粮和紧急护堤留钱。</p>
+            <p><b>徙民让水。</b> 第 3 日先安置，第 20 日起已需分棚。分棚外还实发施药差，应付过一次决口。结局「守城」，在城 51,842 口、民心 60、朝誉 48，余银 146 两、余粮 790 石。这局的关键是早留钱守堤，同时算好送药、运粮和堵口的班。</p>
+            <p>同一场雨也试过照常修堤和补官仓，跳过专门的平粜、施药、分棚与粮行购粮约。也拿到「完城」，但曾达 112 人候诊，米价最高涨至 0.88 两，结局库银 1,182 两、民心 60。粮食、病坊和五方关系的安排会改变后段的余力。</p>
+          </details>
+        </div>
+      </details>
+    </section>
+    <section class="handbook-page" id="handbook-intro" aria-label="到任导览">
+      <div class="handbook-quick">
+        <p><strong>头一件事</strong> 先接东堤来报，亲眼验断桩的位置。发了差，再看回执写了什么。</p>
+        <p>选一个问题，游戏会圈出对应位置。当前还没展开的地方，可先读解释，遇到时再来查。</p>
+        <p><button class="mechanism-shortcut" type="button" data-handbook-jump="mechanisms">从堤顶余量看游戏机制 →</button></p>
+      </div>
+      <div class="lead-catalog">
+      <nav id="lead-chapters" aria-label="按主题学习"></nav>
+      <section aria-labelledby="lead-chapter-title">
+        <div class="lead-chapter-head">
+          <h3 id="lead-chapter-title"></h3>
+          <span id="lead-chapter-status"></span>
+        </div>
+        <div id="lead-continue"></div>
+        <ol id="lead-observations"></ol>
+      </section>
+      </div>
+    </section>
+    <section class="handbook-page" id="handbook-mechanisms" hidden aria-labelledby="mechanism-title">
+      <header class="mechanism-header">
+        <div>
+          <h3 id="mechanism-title">一处变化，怎样传遍全城</h3>
+          <p>点一个读数，沿箭头看它从哪来、会改动哪笔账。</p>
+        </div>
+        <span id="mechanism-clock">开局前 · 规则导览</span>
+      </header>
+      <p id="mechanism-legacy" hidden></p>
+      <aside id="mechanism-origin" hidden aria-labelledby="mechanism-origin-title">
+        <div><h4 id="mechanism-origin-title"></h4><time id="mechanism-origin-time"></time></div>
+        <p id="mechanism-origin-note"></p>
+        <div class="mechanism-origin-bottom"><small>图中数值为本局现值</small><button type="button" id="mechanism-jump-actions" hidden>看现在能办的差 ↓</button></div>
+      </aside>
+      <div class="mechanism-tools">
+        <button type="button" id="mechanism-back" disabled>← 上一个节点</button>
+        <label for="mechanism-node">查找节点</label><select id="mechanism-node"></select>
+        <button type="button" id="mechanism-root">回到堤顶余量</button>
+      </div>
+      <div class="mechanism-diagram" role="group" aria-label="机制因果图">
+        <section class="mechanism-branch mechanism-causes" aria-labelledby="mechanism-causes-title">
+          <h4 id="mechanism-causes-title">从何而来 →</h4>
+          <ul id="mechanism-causes"></ul>
+        </section>
+        <section class="mechanism-focus" tabindex="-1" aria-labelledby="mechanism-focus-title">
+          <p id="mechanism-topic"></p>
+          <h4 id="mechanism-focus-title"></h4>
+          <div class="mechanism-readout" aria-live="polite">
+            <strong id="mechanism-value"></strong>
+            <p id="mechanism-reading-note" hidden></p>
+          </div>
+          <div id="mechanism-bank-control" hidden>
+            <label for="mechanism-bank">查看堤段</label>
+            <select id="mechanism-bank"><option value="auto">最险段</option><option value="0">西堤</option><option value="1">北堤</option><option value="2">东堤</option><option value="3">南堤</option></select>
+          </div>
+          <p id="mechanism-rule"></p>
+        </section>
+        <section class="mechanism-branch mechanism-effects" aria-labelledby="mechanism-effects-title">
+          <h4 id="mechanism-effects-title">→ 接下来影响</h4>
+          <ul id="mechanism-effects"></ul>
+        </section>
+      </div>
+      <dl class="mechanism-decision">
+        <div><dt>何时生效</dt><dd id="mechanism-timing"></dd></div>
+        <div><dt>可以怎么做</dt><dd id="mechanism-action"></dd></div>
+      </dl>
+      <section id="mechanism-live-actions" hidden aria-label="眼下还能做什么">
+        <h4 tabindex="-1">眼下还能做什么</h4>
+        <ul id="mechanism-action-list"></ul>
+      </section>
+      <button type="button" id="mechanism-locate" data-tour-open="">看游戏里的位置</button>
+    </section>
+    <section class="handbook-page" id="handbook-practice" hidden aria-label="动手练习">
+    <div class="handbook-quick"><p>可随时回来看进度。差事收到回报后，再核对有没有办成。</p></div>
+    <section class="practice-money" aria-label="当局钱粮试算">
+      <div><h3 id="practice-grain-balance"></h3><p id="practice-grain-example"></p></div>
+      <div><h3 id="practice-silver-balance"></h3><p id="practice-silver-example"></p></div>
+    </section>
+    <details class="practice-audit">
+      <summary>预读案情 · 库里有银，手上无领</summary>
+      <p>陆县丞捧来两份文书。正局后段也会遇到这桩案。这里先认凭据。</p>
+      <dl class="practice-documents">
+        <div><dt>领款回文</dt><dd>上头有批复，写了可支领的款项。</dd></div>
+        <div><dt>收讫底联</dt><dd>几笔写着「收讫」，领款处却缺画押。</dd></div>
+      </dl>
+      <div>
+        <button type="button" data-audit-answer="verify">留待核验，问谁实际领过</button>
+        <button type="button" data-audit-answer="file">照回文把工钱记成已发</button>
+      </div>
+      <p id="practice-audit-result" hidden aria-live="polite"></p>
+      <button type="button" class="practice-source" data-gloss-launch data-gloss-open-route="audit" aria-haspopup="dialog">星图 · 拨银到签领</button>
+      <button type="button" class="practice-source" data-archive="E30" aria-haspopup="dialog">看正局案情</button>
+      <button type="button" class="practice-source" data-archive="R005" aria-haspopup="dialog">查史料 · 护城堤为何散工</button>
+    </details>
+    <ol id="lead-list"></ol>
+    </section>
+    <section class="handbook-page handbook-options" id="handbook-options" hidden aria-label="提示设置">
+      <label for="campaign-hint-level">当值提示频率</label>
+      <select id="campaign-hint-level">
+        <option value="frequent">频繁</option><option value="balanced" selected>适中</option><option value="less">较少</option>
+      </select>
+      <p id="campaign-hint-description" aria-live="polite"></p>
+    </section>
+    <footer class="handbook-links">
+      <button type="button" data-gloss-launch aria-haspopup="dialog">用星图查词</button>
+      <button type="button" data-archive aria-haspopup="dialog">到史料志查原页</button>
+      <button type="button" data-verification-open aria-haspopup="dialog" aria-controls="verification-dialog">作品核验</button>
+    </footer>
+  </dialog>
+  <dialog id="verification-dialog" aria-labelledby="verification-title">
+    <header class="verification-heading">
+      <div><h2 id="verification-title">作品核验</h2><p>看出处、按规则算一遍，或用独立局验证差事。</p></div>
+      <form method="dialog"><button type="submit" class="county-close" aria-label="关闭作品核验">×</button></form>
+    </header>
+    <nav class="verification-nav" aria-label="核验项目">
+      <button type="button" data-verification-section="verify-sources">查史料</button><button type="button" data-verification-section="verify-numbers">算数字</button><button type="button" data-verification-section="verify-actions">亲手验玩法</button>
+    </nav>
+    <div class="verification-content">
+      <section id="verify-sources" aria-labelledby="verify-sources-title">
+        <h3 id="verify-sources-title">查史料</h3>
+        <p>先选一个游戏用过的事实，再点「查看影印节录」。记下印刷页、PDF 页与档案条号，并和改编说明对照。原页能支持什么，可回到对应的游戏情节里比较。</p>
+        <ul class="verification-source-list">
+          <li><div><strong>南门冲漏</strong><p>1841—14 · 印刷 626／PDF 631。奏折能证城门冲漏。北坡、单船和十八名待援者是关卡设定。</p></div><button type="button" data-archive="H03">看牛鉴奏报</button></li>
+          <li><div><strong>决口宽度</strong><p>朱襄奏报载三百零三丈，附编汇总列三百丈。游戏采用履勘奏报的数字。</p></div><button type="button" data-archive="H05">并看两份书影</button></li>
+          <li><div><strong>异地参照如何入戏</strong><p>1888—22 记郑州有灾户食尽才来求赈。祥符剧中的棚号、门板和走访是据此另写的情节。</p></div><button type="button" data-archive="H18">看郑州赈报</button></li>
+        </ul>
+      </section>
+      <section id="verify-numbers" aria-labelledby="verify-numbers-title">
+        <h3 id="verify-numbers-title">算数字</h3>
+        <p>数字来自当前游戏盘面。标题页展示新局基准。石、两和丈是游戏记账单位，下面的参数属于模拟规则。</p>
+        <dl class="verification-numbers">
+          <div><dt>堤顶还余多少</dt><dd><strong id="verification-water"></strong><p>堤顶减去本段承受的水位；水势会受局部地形和堤身隐患影响。余量为负表示本段的计算水势已高过堤顶。是否决口还要看堤身浸透、隐患等条件。</p></dd></div>
+          <div><dt>官粮能供几夜</dt><dd><strong id="verification-grain"></strong><p>每人每夜按 0.0064 石计。只按现有人口和主仓算，还需给平粜、赈棚与调拨留粮。</p></dd></div>
+          <div><dt>铺里还能卖几日</dt><dd><strong id="verification-market"></strong><p id="verification-market-rule"></p></dd></div>
+          <div><dt>病坊候诊怎样累积</dt><dd><strong id="verification-clinic"></strong><p id="verification-clinic-rule"></p></dd></div>
+        </dl>
+      </section>
+      <section id="verify-actions" aria-labelledby="verify-actions-title">
+        <h3 id="verify-actions-title">亲手验玩法</h3>
+        <p>点开会另开一页。预设局是为便于复验，沿用正局的夜结、派差和回报，不写正局进度。</p>
+        <div class="verification-grid">
+          <article><h4>粮铺断供与开仓平粜</h4><p>先推进到夜结并看到断供，再拟批平粜。对照落签时仓粮、回报时市粮和米价。</p><a href="?guide-trial=market-proof" target="_blank" rel="noopener">进入粮情核验</a></article>
+          <article><h4>病坊积压与施药</h4><p>先等病坊进一批候诊者，再派差施药。看接诊多少、等候还剩多少，再核回执。</p><a href="?guide-trial=clinic-proof" target="_blank" rel="noopener">进入病坊核验</a></article>
+          <article><h4>南门只有一条船</h4><p>船去接人后，再点运砖会被占班拦住；北坡能同时派人。23:00 结报分开记人和门。</p><a href="?guide-trial=gate" target="_blank" rel="noopener">进入南门试演</a></article>
+          <article><h4>堵口后为什么还要查</h4><p>给定一处决口与一垛料。先定河路，补料、挂缆、验漏，再核是否压实。</p><a href="?guide-trial=river" target="_blank" rel="noopener">进入合龙试演</a></article>
+        </div>
+        <p class="verification-method">复验时记四步。先记开局读数，再看什么时候来报。落签后看付出什么，结报时再确认办成什么。要核对完整百日表现，请用手册里的固定雨情局。</p>
+      </section>
+    </div>
+  </dialog>
+  <dialog id="accounts-dialog" aria-labelledby="accounts-title">
+    <header class="county-heading">
+      <div><h2 id="accounts-title">钱粮账</h2><p id="accounts-balance"></p></div>
+      <form method="dialog"><button type="submit" class="county-close" aria-label="合上钱粮账" autofocus>×</button></form>
+    </header>
+    <section id="accounts-tax-summary" aria-labelledby="accounts-tax-title">
+      <h3 id="accounts-tax-title">库银从哪里来</h3>
+      <p>商税是本作把铺面和交易产生的税入合在一起的账目。每到子正入库，用来支付筑堤、购粮、施药等差务。夜账另列主仓发出的口粮。</p>
+      <p id="accounts-tax-estimate"></p>
+    </section>
+    <p id="accounts-empty">尚无收支入账。</p>
+    <ol id="accounts-entries"></ol>
+  </dialog>
+  <dialog id="county-case" aria-labelledby="county-title"></dialog>
+  <dialog id="archive-dialog" aria-labelledby="archive-title">
+    <header class="archive-header">
+      <h2 id="archive-title">史料志</h2>
+      <button type="button" data-archive-close autofocus aria-label="合上史料志">合卷</button>
+    </header>
+    <div id="archive-reading-rooms" aria-label="选读"></div>
+    <div class="archive-controls">
+      <nav aria-label="史料志分卷">
+        <button type="button" data-archive-tab="records" aria-pressed="true">官民互动</button>
+        <button type="button" data-archive-tab="people" aria-pressed="false">人物小传</button>
+        <button type="button" data-archive-tab="events" aria-pressed="false">事件卡</button>
+      </nav>
+      <input id="archive-search" type="search" aria-label="搜索本卷" placeholder="搜地名、人物、锚词或编号">
+      <select id="archive-scope" aria-label="史料范围">
+        <option value="all">所有史料</option>
+        <option value="local">道光开封与祥符</option>
+        <option value="regional">河南地区材料</option>
+        <option value="comparison">异地史例与制度参照</option>
+      </select>
+      <span id="archive-count" aria-live="polite"></span>
+    </div>
+    <div class="archive-body">
+      <aside id="archive-index" aria-label="条目目录"></aside>
+      <article id="archive-entry" aria-label="条目正文"></article>
+    </div>
+  </dialog>
+
+  <div id="cast-pop" class="hidden" role="dialog" aria-modal="true" aria-label="人物小传">
+    <div class="sheet">
+      <button type="button" class="x" data-act="castclose" aria-label="关闭">×</button>
+      <div id="cast-inner"></div>
+      <p class="hint">对白旁的小像，随时点开看此人来历 · Esc 关闭</p>
+    </div>
+  </div>
+
+  <section id="gate-operation" class="hidden" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+    <div class="gate-sheet">
+      <header class="gate-head">
+        <div>
+          <p class="gate-kicker case-heading-meta"><span class="case-seal" data-severity="urgent" title="正在出险或临近处置时限">急件</span><span>第十二天 · 南门</span></p>
+          <h2 id="gate-title" tabindex="-1">只剩一条船</h2>
+          <button type="button" class="gloss-link glossary-launch" data-gloss-launch data-gloss-open-route="gate" aria-haspopup="dialog">星图 · 到南门先看水签</button>
+        </div>
+        <div class="gate-clock">
+          <time id="gate-clock">17:00</time>
+          <span id="gate-water"></span>
+        </div>
+      </header>
+      <div class="gate-content">
+        <div class="gate-map" aria-label="南门抢险图">
+          <img class="gate-art" src="./assets/art/south-gate.webp" alt="黄浊洪水围住青砖南门。左岸柳下是候船的埠头，土道绕过水洼通往高处的屋舍。">
+          <div class="gate-rain" aria-hidden="true"></div>
+          <div class="gate-lamps" aria-hidden="true"></div>
+          <svg class="gate-chart" viewBox="0 0 640 420" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="gate-rise" x1="0" x2="0" y1="0" y2="1">
+                <stop stop-color="#a79982" stop-opacity=".9"/><stop offset="1" stop-color="#604f3c" stop-opacity="0"/>
+              </linearGradient>
+              <pattern id="gate-muddy-water" width="110" height="65" x="399" y="183" patternUnits="userSpaceOnUse">
+                <image href="./assets/art/south-gate.webp" x="-485" y="-360" width="960" height="640" preserveAspectRatio="none"/>
+              </pattern>
+            </defs>
+            <path class="gate-inundation" d="M405 207q10-1 13-8l13-3 9-6 10 4 13-6 11 3 9-1 9 7 12 5-5 21-13 10-54 10-36-16Z" fill="url(#gate-muddy-water)"/>
+            <path class="gate-inundation" d="M410 205l8-6 13-3 9-6 10 4 13-6 11 3 9-1 9 7m-88 26q50-11 92-13" fill="none" stroke="#dbc7a2" stroke-opacity=".54" stroke-width="1.1"/>
+            <path class="gate-cut" d="M9 225q32-12 65-4l28 18q-45 1-82 17Z" fill="url(#gate-rise)"/>
+            <path class="gate-route gate-brick-route" d="M495 310Q535 247 465 211"/>
+            <path class="gate-route gate-rescue-route" d="M495 310Q349 348 226 326"/>
+            <path class="gate-route gate-walk-route" d="M141 313Q57 331 32 252Q62 192 38 175Q26 149 89 116"/>
+            <g class="gate-beacons" fill="#f3d699" stroke="#38291d" stroke-width="1.5"><circle cx="89" cy="116" r="4"/><circle cx="141" cy="313" r="4"/><circle cx="465" cy="211" r="4"/></g>
+            <g id="gate-boat" style="transform:translate(495px,310px)">
+              <ellipse cx="0" cy="6" rx="47" ry="6" fill="#171e19" opacity=".52"/>
+              <path class="gate-wake" d="M-37 10q38 7 85-1m-65 7q31 4 53-1" fill="none" stroke="#ebd6a5" stroke-width="1.3"/>
+              <image href="./assets/art/relief-skiff.webp" x="-49" y="-22" width="98" height="31"/>
+            </g>
+          </svg>
+          <img class="gate-people gate-waiting" src="./assets/art/south-gate-residents.webp" alt="柳树埠候船的灾民">
+          <img class="gate-people gate-arrived" src="./assets/art/south-gate-residents.webp" alt="到达北坡的居民">
+          <div class="gate-doorboards" aria-hidden="true"></div>
+          <span class="gate-local-count" id="gate-local-count">18 人候援</span>
+          <button class="gate-pin gate-pin-north" id="gate-place-2" data-act="gate-place" data-i="2">
+            <strong>北坡</strong><span id="gate-place-note-2">拉绳引路</span>
+          </button>
+          <button class="gate-pin gate-pin-tree" id="gate-place-1" data-act="gate-place" data-i="1">
+            <strong>柳树埠</strong><span id="gate-place-note-1">派船接人</span>
+          </button>
+          <button class="gate-pin gate-pin-gate" id="gate-place-0" data-act="gate-place" data-i="0">
+            <strong>南门</strong><span id="gate-place-note-0">派船运砖</span>
+          </button>
+        </div>
+        <div class="gate-orders">
+          <p class="decision-brief">南门在进水，堵门的砖在对岸。许三娘的船能运砖，也能去柳树埠接十八个等着撤的人。老杜能另带人从北坡引路。现在请你定这条船先去哪儿。</p>
+          <button class="atlas-text-button" type="button" data-atlas-open="gate" aria-haspopup="dialog">看南门与城外驿道</button>
+          <button class="atlas-text-button" type="button" data-archive="H03" aria-haspopup="dialog">核对南门奏报</button>
+          <p id="gate-help">点地图上的地点下令。渡船一次只跑一趟，北坡可同时派人。时间可以逐小时推进。</p>
+          <button class="atlas-text-button" type="button" data-tour-open="gate" aria-haspopup="dialog">怎么看船程与限时</button>
+          <dl class="gate-outlook">
+            <div><dt>20:00 · 水漫门洞</dt><dd id="gate-door"></dd></div>
+            <div><dt>21:00 · 断路</dt><dd id="gate-rescued"></dd></div>
+            <div><dt>渡船</dt><dd id="gate-vessel"></dd></div>
+          </dl>
+          <p class="gate-report" id="gate-report" role="status"></p>
+          <div class="gate-cast" aria-label="南门抢险人物">
+            <button type="button" data-act="cast" data-id="船娘" title="查看许三娘"><span class="bust painted-portrait" data-portrait-set="xiangfu" data-portrait="1" aria-hidden="true"></span>许三娘</button>
+            <button type="button" data-act="cast" data-id="老杜" title="查看老杜"><span class="bust painted-portrait" data-portrait-set="xiangfu" data-portrait="0" aria-hidden="true"></span>老杜</button>
+          </div>
+          <details class="gate-source">
+            <summary>史料与改编</summary>
+            <p>据牛鉴奏报，省城五门一度堵闭，南门因地势低后来冲漏。见《清代黄河流域洪涝档案史料》1841—14，第626页。船娘、受困人数与抢险时限为游戏改编。</p>
+          </details>
+        </div>
+      </div>
+      <footer class="gate-footer">
+        <p id="gate-resources"></p>
+        <div id="gate-time-controls">
+          <button type="button" data-act="gate-hour">过一小时</button>
+          <button type="button" data-act="gate-flow" id="gate-flow" aria-pressed="false">连续行时</button>
+        </div>
+        <div class="gate-end-actions">
+          <button type="button" data-act="gate-folio" id="gate-folio" class="hidden" aria-haspopup="dialog">看南门结报</button>
+          <button type="button" data-act="gate-end" id="gate-end" class="hidden">返回汛簿</button>
+        </div>
+      </footer>
+    </div>
+  </section>
+
+  <dialog id="interface-tour" aria-labelledby="interface-tour-title">
+    <div id="interface-tour-frame" aria-hidden="true" hidden></div>
+    <svg id="interface-tour-pointer" aria-hidden="true"><line></line><circle r="2.5"></circle></svg>
+    <section id="interface-tour-card">
+      <header>
+        <label for="interface-tour-topic">手册</label>
+        <select id="interface-tour-topic" aria-label="选择要观察的机制"></select>
+        <button type="button" id="interface-tour-close" aria-label="关闭界面帮助" title="关闭" autofocus>×</button>
+      </header>
+      <div id="interface-tour-explanation" aria-live="polite" aria-atomic="true">
+        <div class="interface-tour-heading">
+          <h2 id="interface-tour-title"></h2>
+          <span id="interface-tour-position"></span>
+        </div>
+        <p id="interface-tour-copy"></p>
+        <p id="interface-tour-availability" hidden></p>
+        <p id="interface-tour-observed" hidden></p>
+      </div>
+      <footer>
+        <button type="button" id="lead-launch" data-lead-open aria-haspopup="dialog" aria-controls="lead-dialog">回手册</button>
+        <div>
+          <button type="button" id="interface-tour-go" hidden>打开相应入口</button>
+          <a id="interface-tour-trial" target="_blank" rel="noopener" hidden>在新窗口试演</a>
+          <button type="button" id="interface-tour-next">看完，下一项</button>
+        </div>
+      </footer>
+    </section>
+  </dialog>
+
+  <dialog id="atlas" aria-labelledby="atlas-title">
+    <header class="atlas-head">
+      <div><p id="atlas-kicker"></p><h2 id="atlas-title"></h2></div>
+      <form method="dialog"><button type="submit">回到游戏</button></form>
+    </header>
+    <nav id="atlas-tabs" aria-label="舆图图幅"></nav>
+    <section id="atlas-content" aria-label="图版和读图说明"></section>
+  </dialog>
+
+  <aside id="glossary-note" hidden popover="manual" aria-labelledby="glossary-note-title">
+    <h3 id="glossary-note-title" tabindex="-1"></h3>
+    <p id="glossary-note-meaning"></p>
+    <p id="glossary-note-context"></p>
+    <div>
+      <button type="button" class="gloss-chip" data-gloss-dismiss>收起</button>
+      <button type="button" class="gloss-chip" data-gloss-locate aria-haspopup="dialog" hidden>在界面找</button>
+      <button type="button" class="gloss-chip" data-gloss-expand>在星图中查看</button>
+      <button type="button" class="gloss-chip" data-gloss-evidence data-archive aria-haspopup="dialog" hidden>查史料</button>
+    </div>
+  </aside>
+
+  <dialog id="glossary" aria-labelledby="glossary-title">
+    <header class="gloss-head">
+      <h2 id="glossary-title">河防星图</h2>
+      <div class="gloss-head-side">
+        <span id="glossary-progress"></span>
+        <button type="button" class="gloss-close" autofocus>回到游戏</button>
+      </div>
+    </header>
+    <div class="gloss-controls">
+      <nav id="glossary-filters" class="gloss-filters" aria-label="按主题筛选"></nav>
+      <input id="glossary-search" type="search" aria-label="搜词或别称" placeholder="搜词或别称">
+      <span id="glossary-result" aria-live="polite"></span>
+    </div>
+    <div class="gloss-content">
+      <div class="gloss-map-wrap">
+        <div id="glossary-map" class="gloss-map" role="group" aria-label="词汇星图">
+          <canvas aria-hidden="true"></canvas>
+          <div class="gloss-nodes"></div>
+        </div>
+      </div>
+      <section id="glossary-detail" class="gloss-detail" aria-live="polite" aria-label="词汇释义"></section>
+    </div>
+  </dialog>
+
+</body>
+</html>
