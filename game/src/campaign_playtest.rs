@@ -1,6 +1,6 @@
 //! Drives the actual browser campaign through the same action handlers as the controls.
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn choose_event(app: &App, event: &events::EventDef, style: &str) -> usize {
     if event.id == events::STRATEGY_BRIEFING.id {
@@ -45,16 +45,39 @@ struct Run {
     day: u32,
     outcome: String,
     first: BTreeMap<String, u32>,
+    samples: Vec<AlertSample>,
+    seen: Vec<String>,
+    topics: Vec<(&'static str, u32)>,
     trace: String,
+}
+
+#[derive(Default, Clone, Copy)]
+struct AlertSample {
+    total: u32,
+    urgent: u32,
+    balanced: u32,
+    legacy_balanced: u32,
+    bank_balanced: u32,
+    bank: u32,
+    bank_urgent: u32,
 }
 
 fn play(app: &Rc<RefCell<App>>, seed: u32, style: &str, until: Option<u32>) -> Run {
     use watch::Lane;
     ui::suppress_replay_render(true);
     app.borrow_mut().start_run(Some(seed), true, true, true, true);
-    let style = if let Some(original) = style.strip_suffix("-v5") {
+    let old_labor_rules = ["-v5", "-v6", "-v7", "-v8", "-v10", "-v11"].iter().any(|suffix| style.ends_with(suffix));
+    if old_labor_rules { app.borrow_mut().city.labor_petitions = false; }
+    let style = if let Some(original) = style.strip_suffix("-v11") {
+        original
+    } else if let Some(original) = style.strip_suffix("-v10") {
+        app.borrow_mut().city.livelihood_balance = false;
+        original
+    } else if let Some(original) = style.strip_suffix("-v5") {
         let mut a = app.borrow_mut();
         a.city.civic_pressure = false;
+        a.city.river_relief_balance = false;
+        a.city.livelihood_balance = false;
         a.city.livelihood_watch = false;
         a.city.midseason_relief = false;
         a.city.clinic_pressure_enabled = false;
@@ -62,16 +85,23 @@ fn play(app: &Rc<RefCell<App>>, seed: u32, style: &str, until: Option<u32>) -> R
     } else if let Some(original) = style.strip_suffix("-v6") {
         let mut a = app.borrow_mut();
         a.city.civic_pressure = false;
+        a.city.river_relief_balance = false;
+        a.city.livelihood_balance = false;
         a.city.midseason_relief = false;
         a.city.clinic_pressure_enabled = false;
         original
     } else if let Some(original) = style.strip_suffix("-v7") {
         let mut a = app.borrow_mut();
         a.city.civic_pressure = false;
+        a.city.river_relief_balance = false;
+        a.city.livelihood_balance = false;
         a.city.clinic_pressure_enabled = false;
         original
     } else if let Some(original) = style.strip_suffix("-v8") {
-        app.borrow_mut().city.civic_pressure = false;
+        let mut a = app.borrow_mut();
+        a.city.civic_pressure = false;
+        a.city.river_relief_balance = false;
+        a.city.livelihood_balance = false;
         original
     } else { style };
     let civic = style.ends_with("-civic");
@@ -94,6 +124,9 @@ fn play(app: &Rc<RefCell<App>>, seed: u32, style: &str, until: Option<u32>) -> R
     let mut done_case = [false; 34];
     let mut read_receipts = 0;
     let mut warning_times = BTreeMap::new();
+    let mut samples = Vec::new();
+    let mut seen_keys = BTreeSet::new();
+    let mut topic_samples: BTreeMap<&'static str, u32> = BTreeMap::new();
     let cohort = matches!(style, "steady" | "shelter" | "canal" | "reactive" | "press");
     for _ in 0..4200 {
         let (phase, day, hour) = {
@@ -175,9 +208,29 @@ fn play(app: &Rc<RefCell<App>>, seed: u32, style: &str, until: Option<u32>) -> R
             }
             read_receipts = a.receipts.len();
             if cohort && phase == Phase::Plan && hour % 6 == 0 {
-                for alert in crate::risk::collect(c, &a.watch, &a.desk, &a.accords, &a.story, a.gate_ready) {
-                    warning_times.entry(alert.key).or_insert(a.watch.time);
+                let mut sample = AlertSample::default();
+                let mut seen_topics = BTreeSet::new();
+                let alerts = crate::risk::collect(c, &a.watch, &a.desk, &a.accords, &a.story, a.gate_ready);
+                let river_pick = crate::risk::preventive_bank(c, &alerts);
+                for alert in &alerts {
+                    let balanced = crate::risk::balanced(alert, river_pick, &a.watch);
+                    sample.total += 1;
+                    if alert.urgent { sample.urgent += 1; }
+                    if balanced { sample.balanced += 1; }
+                    if alert.urgent || alert.topic == "备办" && alert.key != "opportunity-report" || alert.key == "shelter-food" {
+                        sample.legacy_balanced += 1;
+                    }
+                    if alert.key.starts_with("bank-") {
+                        sample.bank += 1;
+                        if balanced { sample.bank_balanced += 1; }
+                        if alert.urgent { sample.bank_urgent += 1; }
+                    }
+                    warning_times.entry(alert.key.clone()).or_insert(a.watch.time);
+                    seen_keys.insert(alert.key.clone());
+                    seen_topics.insert(alert.topic);
                 }
+                for topic in seen_topics { *topic_samples.entry(topic).or_default() += 1; }
+                samples.push(sample);
             }
         }
         if phase == Phase::Over || until.is_some_and(|end| day >= end && hour >= 6 && phase == Phase::Plan) { break; }
@@ -403,7 +456,74 @@ fn play(app: &Rc<RefCell<App>>, seed: u32, style: &str, until: Option<u32>) -> R
     let trace = format!("种子 {seed}｜第{}日｜{}｜{}次决口｜在城 {:.0}｜民心 {:.0}｜朝誉 {:.0}｜银 {:.0}｜粮 {:.0}\n案件 {cases}\n峰值 米价 {max_price:.2} 朝誉 {max_court:.0} 疫势 {max_plague:.1} 待诊 {max_waiting}｜低点 市粮 {min_stock:.1} 商贾 {min_merchant:.0} 河工 {min_river_workers:.0}\n{}\n{}",
         c.day, ending, c.breach, c.pop, c.morale, c.court, c.silver, c.grain, checkpoints.join("\n"), commands.join("\n"));
     let trace = format!("{trace}\n首见与预警 {first:?}");
-    Run { seed, day: c.day, outcome: ending.into(), first, trace }
+    Run { seed, day: c.day, outcome: ending.into(), first, samples, seen: seen_keys.into_iter().collect(),
+        topics: topic_samples.into_iter().collect(), trace }
+}
+
+fn alerts_report(app: &Rc<RefCell<App>>, style: &str, start: u32, count: u32) -> String {
+    let mut runs = 0u32;
+    let mut samples = 0u64;
+    let mut total = 0u64;
+    let mut urgent = 0u64;
+    let mut balanced = 0u64;
+    let mut legacy_balanced = 0u64;
+    let mut legacy_bank_visible = 0u64;
+    let mut bank = 0u64;
+    let mut bank_urgent = 0u64;
+    let mut with_any = 0u64;
+    let mut with_bank = 0u64;
+    let mut with_bank_visible = 0u64;
+    let mut balanced_zero = 0u64;
+    let mut balanced_hist = [0u64; 4];
+    let mut seen_runs: BTreeMap<String, u32> = BTreeMap::new();
+    let mut topic_counts: BTreeMap<String, u64> = BTreeMap::new();
+    let mut days = 0u64;
+    for index in start..start + count {
+        let seed = index.wrapping_mul(0x9e37_79b9).rotate_left(13) ^ 0xc078_4561;
+        let run = play(app, seed, style, None);
+        runs += 1;
+        days += u64::from(run.day);
+        for key in &run.seen { *seen_runs.entry(key.clone()).or_default() += 1; }
+        for (topic, count) in &run.topics { *topic_counts.entry((*topic).to_string()).or_default() += u64::from(*count); }
+        for sample in &run.samples {
+            samples += 1;
+            total += u64::from(sample.total);
+            urgent += u64::from(sample.urgent);
+            balanced += u64::from(sample.balanced);
+            legacy_balanced += u64::from(sample.legacy_balanced);
+            if sample.bank_urgent > 0 { legacy_bank_visible += 1; }
+            bank += u64::from(sample.bank);
+            bank_urgent += u64::from(sample.bank_urgent);
+            if sample.total > 0 { with_any += 1; }
+            if sample.bank > 0 { with_bank += 1; }
+            if sample.bank_balanced > 0 { with_bank_visible += 1; }
+            if sample.balanced == 0 { balanced_zero += 1; }
+            balanced_hist[(sample.balanced.min(3)) as usize] += 1;
+        }
+    }
+    let pct = |value: u64| if samples == 0 { 0.0 } else { value as f64 * 100.0 / samples as f64 };
+    let per = |value: u64| if samples == 0 { 0.0 } else { value as f64 / samples as f64 };
+    let mut rows: Vec<(String, u32)> = seen_runs.into_iter().collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut out = vec![
+        format!("{style},{start},{count}｜{runs} 局，平均 {:.1} 日，{} 个采样（每 6 小时）",
+            days as f64 / f64::from(runs.max(1)), samples),
+        format!("每条采样：全部 {:.2} 条，紧迫 {:.2} 条，适中档可见 {:.2} 条，堤防 {:.2} 条（急 {:.2}）",
+            per(total), per(urgent), per(balanced), per(bank), per(bank_urgent)),
+        format!("适中档可见为 0 的采样 {:.1}%（0 条 {}，1 条 {:.1}%，2 条 {:.1}%，3+ 条 {:.1}%）",
+            pct(balanced_zero), balanced_hist[0], pct(balanced_hist[1]), pct(balanced_hist[2]), pct(balanced_hist[3])),
+        format!("有任意预警 {:.1}%；有堤防预警 {:.1}%；堤防且适中档可见 {:.1}%",
+            pct(with_any), pct(with_bank), pct(with_bank_visible)),
+        format!("同盘面旧过滤适中 {:.2} 条/采样 → 新过滤 {:.2}；至少一条具体堤段主动显示 {:.1}% → {:.1}%",
+            per(legacy_balanced), per(balanced), pct(legacy_bank_visible), pct(with_bank_visible)),
+        "主题出现采样占比：".into(),
+    ];
+    let mut topics: Vec<(String, u64)> = topic_counts.into_iter().collect();
+    topics.sort_by(|a, b| b.1.cmp(&a.1));
+    for (topic, count) in topics { out.push(format!("{topic},{:.1}%", pct(count))); }
+    out.push("预警键出现局数：".into());
+    for (key, seen) in rows { out.push(format!("{key},{seen}/{runs}")); }
+    out.join("\n")
 }
 
 fn cohort_report(app: &Rc<RefCell<App>>, start: u32, count: u32, style: &str) -> String {
@@ -446,6 +566,7 @@ fn review_dialogues() -> String {
     let mut events = 0;
     let mut event_options = 0;
     let mut county_options = 0;
+    let base_story = Story::default();
     let mut papers = 0;
     let mut fail = Vec::new();
     let has_text = |id: &str| ui::el(id).and_then(|n| n.text_content()).is_some_and(|t| !t.trim().is_empty());
@@ -456,9 +577,11 @@ fn review_dialogues() -> String {
             || crate::scene_briefs::event_actions(ev.id).is_none_or(|actions| actions.len() != count || actions.iter().any(|text| text.is_empty())) {
             fail.push(format!("{}：案由、批示或选项说明缺项", ev.id));
         }
-        ui::show_event(ev, &city, &watch, 0, &[]);
-        if !has_text("m-stage") { fail.push(format!("{}：开场说明未显示", ev.id)); }
-        ui::show_event(ev, &city, &watch, usize::MAX - 1, &[]);
+        ui::show_event(ev, &city, &watch, &base_story, 0, &[]);
+        if !has_text("m-story-trail") || !has_text("m-thread") || !has_text("m-style-name") {
+            fail.push(format!("{}：开场说明或叙事线索未显示", ev.id));
+        }
+        ui::show_event(ev, &city, &watch, &base_story, usize::MAX - 1, &[]);
         let buttons = ui::el("m-opts").and_then(|n| n.query_selector_all(".opt").ok()).map_or(0, |n| n.length()) as usize;
         if !has_text("m-brief") || buttons < count { fail.push(format!("{}：决断或按钮未显示", ev.id)); }
         papers += usize::from(crate::scene_briefs::event_exhibits(ev.id).is_some());
@@ -472,7 +595,8 @@ fn review_dialogues() -> String {
         story.inspect(case);
         county_ui::scene(&story, case, &city, &watch);
         let buttons = ui::el("county-case").and_then(|n| n.query_selector_all(".county-option-effect").ok()).map_or(0, |n| n.length()) as usize;
-        if buttons != case.options.len() || crate::scene_briefs::county_actions(case.id).iter().any(|text| text.is_empty()) {
+        if buttons != case.options.len() || crate::story::threads::case(case.id).is_none()
+            || crate::scene_briefs::county_actions(case.id).iter().any(|text| text.is_empty()) {
             fail.push(format!("案 {}：缺批示结果", case.id));
         }
         for (index, order) in case.options.iter().enumerate() {
@@ -546,10 +670,69 @@ fn review_order_receipts(app: &Rc<RefCell<App>>) -> String {
     format!("常规差务 {} 项 · 问题 {}\n{}", game::ORDERS.len(), failures.len(), failures.join("\n"))
 }
 
+// Use the ordinary scene and button handlers after setting up comparable case histories.
+fn prepare_story_chain(app: &Rc<RefCell<App>>, fixture: &str) -> Option<String> {
+    let (day, open, completed) = match fixture {
+        "land" => (53, &[20, 21][..], None),
+        "sailing" => (53, &[21][..], Some((4, 0))),
+        "addresses" => (58, &[22, 17][..], None),
+        "registered" => (58, &[17][..], Some((12, 0))),
+        "register-live" => (17, &[12][..], None),
+        "dashboard" => (40, &[][..], None),
+        "dashboard-prep" => (2, &[][..], None),
+        "debt" => (53, &[21][..], Some((19, 1))),
+        "wages-paid" => (85, &[30][..], Some((24, 0))),
+        "wages-held" => (85, &[30][..], Some((24, 2))),
+        "empty-market" | "verified-grain" => (40, &[][..], None),
+        _ => return None,
+    };
+    {
+        let mut a = app.borrow_mut();
+        a.start_run(Some(42), true, false, true, true);
+        if let Some((id, index)) = completed {
+            let case = story::find(id).unwrap();
+            let App { story, city, watch, .. } = &mut *a;
+            city.day = case.start;
+            watch.time = (case.start - 1) * 24 + 6;
+            story.open_review(case, watch.time + 24);
+            story.inspect(case);
+            story.start(case, index, city, watch).unwrap();
+            while watch.busy(case.options[index].lane) { watch.tick(); }
+            story.finish(id, index, city, true);
+        }
+        a.city.day = day;
+        a.watch.time = (day - 1) * 24 + 6;
+        a.city.audit_day = 101;
+        let due = a.watch.time + 22;
+        for id in open { a.story.open_review(story::find(*id).unwrap(), due); }
+        if fixture == "dashboard" {
+            a.city.grain = 1_400.0;
+            a.city.silver = 450.0;
+            a.city.market_stock = 0.55;
+            a.city.price = 0.82;
+            a.city.clinic_waiting = 26;
+            a.city.plague = 51.0;
+            a.city.flood = 1.6;
+        }
+        if fixture == "empty-market" || fixture == "verified-grain" {
+            a.city.market_stock = 0.25;
+            a.city.price = 0.60;
+            if fixture == "verified-grain" {
+                events::choose(&mut a.city, events::get("xiangfu_names"), 0);
+            }
+            a.present(events::get("xiangfu_grain"));
+        }
+    }
+    Some(format!("前后案核验 · {fixture}"))
+}
+
 pub fn maybe_run(app: &Rc<RefCell<App>>) {
     let Some(window) = web_sys::window() else { return; };
     let Ok(query) = window.location().search() else { return; };
-    let output = if query == "?campaign-scene-review=1" {
+    let output = if let Some(fixture) = query.strip_prefix("?campaign-story-chain=") {
+        let Some(note) = prepare_story_chain(app, fixture) else { return; };
+        note
+    } else if query == "?campaign-scene-review=1" {
         review_dialogues()
     } else if query == "?campaign-order-receipts=1" {
         review_order_receipts(app)
@@ -558,6 +741,11 @@ pub fn maybe_run(app: &Rc<RefCell<App>>) {
         let [style, start, count] = parts.as_slice() else { return; };
         let (Ok(start), Ok(count)) = (start.parse::<u32>(), count.parse::<u32>()) else { return; };
         cohort_report(app, start, count.clamp(1, 100), style)
+    } else if let Some(input) = query.strip_prefix("?campaign-alerts=") {
+        let parts: Vec<_> = input.split(',').collect();
+        let [style, start, count] = parts.as_slice() else { return; };
+        let (Ok(start), Ok(count)) = (start.parse::<u32>(), count.parse::<u32>()) else { return; };
+        alerts_report(app, style, start, count.clamp(1, 40))
     } else if let Some(input) = query.strip_prefix("?campaign-playtest=") {
         let (seed, style) = input.split_once('&').unwrap_or((input, ""));
         let Ok(seed) = seed.parse::<u32>() else { return; };

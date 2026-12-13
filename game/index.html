@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="./assets/atlas/atlas.css">
   <link rel="stylesheet" href="./assets/county.css">
   <link rel="stylesheet" href="./assets/archives/catalog.css">
+  <script type="module" src="./assets/archives/catalog.js"></script>
   <link rel="stylesheet" href="./assets/guide/interface.css">
   <script type="module" src="./assets/guide/attention.js"></script>
   <script type="module" src="./assets/glossary/glossary.js"></script>
@@ -259,6 +260,19 @@
     .accord-person .bust { display: block; width: 61px; height: 68px; flex: none; border: 1px solid #8e7551; }
     .accord-person h3 { font-size: 19px; font-weight: 500; color: #eedcbb; margin: 0 0 5px; }
     .accord-person span { font-size: 11px; color: #cbba97; }
+    .labor-petition { margin: 0 0 10px; padding: 12px; border: 1px solid #ae8f60; border-left: 3px solid #ae765c; background: #eee2c7; color: #332e24; font-size: 13px; line-height: 1.5; }
+    .labor-petition header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; border-bottom: 1px solid #b4a283; padding-bottom: 5px; }
+    .labor-petition header h3 { font-size: 19px; margin: 0; }
+    .labor-petition header button { font: inherit; color: #31574b; padding: 0; border: 0; background: transparent; text-decoration: underline dotted; text-underline-offset: .2em; }
+    .labor-petition p { margin: 6px 0; }
+    .labor-petition .labor-borrow { margin: 5px 0 0; padding: 5px 8px; background: #395849; color: #f8edcf; border: 1px solid #354e42; }
+    .labor-petition .labor-petition-progress { padding: 5px 7px; background: #ddd6ba; }
+    .labor-petition-options { display: grid; gap: 5px; }
+    .labor-petition .labor-petition-options button { padding: 6px 8px; text-align: left; border: 1px solid #96856a; background: #f6ecd7; color: #332e24; }
+    .labor-petition .labor-petition-options button:not(:disabled):hover { background: #fdf5e4; }
+    .labor-petition-options span { display: block; font-size: 12px; color: #514837; }
+    .labor-petition .labor-reply-seal { width: fit-content; padding: 3px 7px; border: 1px solid #974e3b; color: #853c30; font-weight: bold; }
+    .labor-petition .labor-petition-terms { margin-bottom: 0; font-size: 12px; }
     .accord-voice { font-size: 13px; line-height: 1.7; margin: 10px 0; }
     .accord-sheet dl { margin: 6px 0 10px; }
     .accord-sheet dl > div { display: grid; grid-template-columns: 36px 1fr; gap: 7px; border-top: 1px solid #615a4a; padding: 5px 0; font-size: 12px; line-height: 1.45; }
@@ -617,8 +631,8 @@
       <div id="clock"><b id="day">第 1 天</b><span id="date">五月初一</span><span id="weather">霪雨</span><b id="hour-label">06:00</b><span id="hour-name">拂晓</span></div>
       <div id="track"><i></i></div>
       <div id="header-metrics">
-        <div id="mood" title="民心是全城的读数，单方积怨要另看议事。逢第 9、18 日等结算时，民心低于 34 会有人离城。若全城民心低于 35 且有一方信任低于 12，会提前民变。"><button type="button" class="mechanism-metric" data-mechanism-open="morale" aria-haspopup="dialog">民心 <b id="moodv">62</b></button><small id="moodtag"></small></div>
-        <div id="court" title="第 12 日起可请赈。拨付后隔 12 日可再请。朝誉满 45 可递奏，未到 60 折减，60 起足额，65 起从优。低于 15 有罢官之虞。"><button type="button" class="mechanism-metric" data-mechanism-open="court" aria-haspopup="dialog">朝誉 <b id="courtv">58</b></button><small id="courttag"></small></div>
+        <div id="mood" title="全城民心。各方诉求可到五方议事查阅。"><button type="button" class="mechanism-metric" data-mechanism-open="morale" aria-haspopup="dialog">民心 <b id="moodv">62</b></button><small id="moodtag"></small></div>
+        <div id="court" title="上级对祥符县政的评价。"><button type="button" class="mechanism-metric" data-mechanism-open="court" aria-haspopup="dialog">朝誉 <b id="courtv">58</b></button><small id="courttag"></small></div>
         <div id="apbox" title="每日可发三件差事，南门急船不占此数"><button type="button" class="mechanism-metric" data-mechanism-open="work" aria-haspopup="dialog">可发 <b id="ap">3</b> 差</button></div>
       </div>
       <div id="time-controls">
@@ -651,7 +665,10 @@
         <strong id="folio-latest-title">最新回报</strong><span id="folio-latest-result"></span><span aria-hidden="true">›</span>
       </button>
       <details id="case-desk">
-        <summary><strong>签押案头</strong> <span id="desk-count"></span></summary>
+        <summary>
+          <strong>签押案头</strong>
+          <span class="desk-status"><span id="desk-count" hidden></span><span id="desk-urgent-count" hidden></span></span>
+        </summary>
         <div class="desk-sheet">
           <div class="desk-tabs" role="tablist" aria-label="案头文书">
             <button id="desk-pending-tab" type="button" role="tab" aria-selected="true" aria-controls="desk-pending" data-desk-tab="pending">待办</button>
@@ -664,6 +681,12 @@
           </section>
           <section id="desk-risk" role="tabpanel" aria-labelledby="desk-risk-tab" hidden>
             <section id="campaign-risk-board" class="hidden" aria-label="当值预警">
+              <div id="risk-filters" role="group" aria-label="按处置程度筛选">
+                <button type="button" data-risk-filter="all" aria-pressed="true">全部</button>
+                <button type="button" data-risk-filter="urgent" aria-pressed="false">紧急</button>
+                <button type="button" data-risk-filter="watch" aria-pressed="false">留意</button>
+                <button type="button" data-risk-filter="opportunity" aria-pressed="false">可备办</button>
+              </div>
               <ol id="campaign-risk-list"></ol>
             </section>
             <p id="desk-risk-empty">眼下没有需要提示的预警。</p>
@@ -679,6 +702,7 @@
       </details>
     </section>
     <nav id="humanities-nav" aria-label="查词、查史与读图">
+      <button type="button" data-story-map="" aria-haspopup="dialog">剧情星图</button>
       <button id="glossary-launch" type="button" class="glossary-launch" data-gloss-launch aria-haspopup="dialog">河防星图</button>
       <button type="button" data-archive aria-haspopup="dialog">史料志</button>
       <button type="button" data-atlas-open="opening" aria-haspopup="dialog">祥符舆图</button>
@@ -700,6 +724,7 @@
             <div><h2 id="river-board-title">守祥符到第一百日</h2><p id="river-goal-status"></p></div>
           </header>
           <div id="river-command" aria-label="河道实测与上游预报"></div>
+          <div id="river-risk-local" class="local-risks" aria-label="堤上预警" hidden></div>
           <details id="river-chart">
             <summary><span class="river-chart-open">展开河防图</span><span class="river-chart-close">收起河防图</span></summary>
              <div class="river-map">
@@ -794,6 +819,7 @@
           </div>
         </section>
         <div id="field-ledgers">
+          <div id="city-risk-local" class="local-risks" aria-label="城里有变" hidden></div>
           <details class="panel field-ledger" id="city-ledger" name="field-ledger">
             <summary>城中明细</summary>
             <div id="stats"></div>
@@ -837,12 +863,14 @@
         <div class="gloss-event-head">
           <div class="kicker case-heading-meta"><span id="m-seal"></span><span id="m-kicker"></span></div>
           <div class="event-tools">
-            <button type="button" id="event-glossary-launch" class="gloss-link glossary-launch" data-gloss-launch aria-haspopup="dialog">星图</button>
+            <button id="event-story-map" type="button" class="gloss-link" data-story-map="" aria-haspopup="dialog">前后剧情</button>
+            <button type="button" id="event-glossary-launch" class="gloss-link glossary-launch" data-gloss-launch aria-haspopup="dialog">查词</button>
             <button type="button" id="river-decision-help" class="gloss-chip hidden" data-tour-open="river-choice" aria-haspopup="dialog">怎么看三条河路</button>
             <button type="button" id="strategy-close" class="hidden" data-act="strategy-close">暂不定，回去办差</button>
           </div>
         </div>
         <h3 id="m-title"></h3>
+        <p class="story-format"><strong id="m-style-name"></strong><span id="m-style-cue"></span></p>
       </header>
       <div class="event-spread">
         <div class="event-plates">
@@ -854,7 +882,8 @@
           </details>
         </div>
         <div class="event-reading">
-          <p class="stage" id="m-stage"></p>
+          <p class="story-thread-label hidden" id="m-thread"></p>
+          <div id="m-story-trail" hidden></div>
           <div id="m-documents" class="hidden"></div>
           <p class="narr" id="m-body"></p>
           <div class="dlgs" id="m-dlg"></div>
@@ -886,6 +915,20 @@
     <section class="lead-campaign handbook-page" id="handbook-campaign" hidden aria-label="百日安排">
       <section class="handbook-section" aria-labelledby="campaign-plan-title">
         <h3 id="campaign-plan-title">这一百日怎么安排</h3>
+        <details class="campaign-entry campaign-story">
+          <summary><strong>百日里的两条主线</strong><span>看水把什么改变了，看谁承担了代价</span></summary>
+          <dl class="campaign-story-lines">
+            <div><dt>人地矛盾</dt><dd>水冲坏岸脚、截断粮路和撤路，人往高处聚。水退后，还要查田能不能种、旧屋能不能回。</dd></div>
+            <div><dt>人人矛盾</dt><dd>同一条船，老杜想运砖，许三娘想接人。同一本赈册，有人按时领到，有人的住处刚被水淹。</dd></div>
+          </dl>
+          <ol class="campaign-decisions">
+            <li><b>断桩到南门。</b> 先认出危险岸沿、验可用的路。南门结报写实救了几人、街巷有没有进水，后班的接应从这张结报开始。</li>
+            <li><b>南门到粮路和病棚。</b> 搬到高地还得让发粥人找得到自己。对过的现住处可供差役查领粮，也能让方医者少问一小时的路。</li>
+            <li><b>汛峰到工账。</b> 堤工、村守、护送都要熟手。先前肯帮工的人是否按时拿到工钱，决定这轮名册上写的班到底来不来。</li>
+            <li><b>水退到交接。</b> 把还能用的岸路、住户的去处、田能否复耕和没付的钱分别交清。接手的人须知道下一步找谁。</li>
+          </ol>
+          <p>来报先看现场和经手人，签批时看银、粮、人手和到时结果，回报再按实际办成的事入账。盘面上的效果会随本局读数变化；工程工期、人物和游戏数值的出处说明见各幕「史料与改编」。</p>
+        </details>
         <p>每天先看最险堤段离堤顶还剩几尺，主仓与粮铺分别能撑多久，再看河工、渡船和差房何时空出来。来水、断粮、候诊谁先过线，就先办能在限时前见效的差。每班只能接一件，同时也要看顶栏还可发几差。</p>
 
         <h4>三种方略怎么选</h4>
@@ -996,6 +1039,7 @@
     </section>
     <section class="handbook-page" id="handbook-intro" aria-label="到任导览">
       <div class="handbook-quick">
+        <p>祥符是开封府的附郭县，县衙和府衙同在一城。来报说的「省城」是开封，「汴州」是这座城的旧称。</p>
         <p><strong>头一件事</strong> 先接东堤来报，亲眼验断桩的位置。发了差，再看回执写了什么。</p>
         <p>选一个问题，游戏会圈出对应位置。当前还没展开的地方，可先读解释，遇到时再来查。</p>
         <p><button class="mechanism-shortcut" type="button" data-handbook-jump="mechanisms">从堤顶余量看游戏机制 →</button></p>
@@ -1024,12 +1068,13 @@
       <aside id="mechanism-origin" hidden aria-labelledby="mechanism-origin-title">
         <div><h4 id="mechanism-origin-title"></h4><time id="mechanism-origin-time"></time></div>
         <p id="mechanism-origin-note"></p>
-        <div class="mechanism-origin-bottom"><small>图中数值为本局现值</small><button type="button" id="mechanism-jump-actions" hidden>看现在能办的差 ↓</button></div>
+        <div class="mechanism-origin-bottom"><small>图中数值为本局现值</small></div>
       </aside>
       <div class="mechanism-tools">
         <button type="button" id="mechanism-back" disabled>← 上一个节点</button>
         <label for="mechanism-node">查找节点</label><select id="mechanism-node"></select>
         <button type="button" id="mechanism-root">回到堤顶余量</button>
+        <button type="button" id="mechanism-jump-actions" hidden>看现在能办的差 ↓</button>
       </div>
       <div class="mechanism-diagram" role="group" aria-label="机制因果图">
         <section class="mechanism-branch mechanism-causes" aria-labelledby="mechanism-causes-title">
@@ -1060,8 +1105,10 @@
       </dl>
       <section id="mechanism-live-actions" hidden aria-label="眼下还能做什么">
         <h4 tabindex="-1">眼下还能做什么</h4>
+        <p id="mechanism-repair-summary" hidden></p>
         <ul id="mechanism-action-list"></ul>
       </section>
+      <button type="button" id="mechanism-council" data-mechanism-dispatch="council" data-act="council" hidden>打开五方议事</button>
       <button type="button" id="mechanism-locate" data-tour-open="">看游戏里的位置</button>
     </section>
     <section class="handbook-page" id="handbook-practice" hidden aria-label="动手练习">
@@ -1159,14 +1206,19 @@
   <dialog id="archive-dialog" aria-labelledby="archive-title">
     <header class="archive-header">
       <h2 id="archive-title">史料志</h2>
-      <button type="button" data-archive-close autofocus aria-label="合上史料志">合卷</button>
+      <div class="archive-header-actions">
+        <button type="button" data-archive-back hidden></button>
+        <button type="button" data-archive-close autofocus aria-label="关闭当前阅读页">合卷</button>
+      </div>
     </header>
     <div id="archive-reading-rooms" aria-label="选读"></div>
     <div class="archive-controls">
       <nav aria-label="史料志分卷">
-        <button type="button" data-archive-tab="records" aria-pressed="true">官民互动</button>
+        <button type="button" data-archive-tab="records" aria-pressed="true">史料条目</button>
         <button type="button" data-archive-tab="people" aria-pressed="false">人物小传</button>
-        <button type="button" data-archive-tab="events" aria-pressed="false">事件卡</button>
+        <button type="button" data-archive-tab="references" aria-pressed="false">取材旁引</button>
+        <button type="button" data-archive-tab="map" aria-pressed="false" hidden>因果图</button>
+        <button type="button" data-archive-tab="events" aria-pressed="false" hidden>事件卡</button>
       </nav>
       <input id="archive-search" type="search" aria-label="搜索本卷" placeholder="搜地名、人物、锚词或编号">
       <select id="archive-scope" aria-label="史料范围">
@@ -1175,12 +1227,16 @@
         <option value="regional">河南地区材料</option>
         <option value="comparison">异地史例与制度参照</option>
       </select>
+      <select id="archive-event-group" aria-label="按题材筛选事件" hidden><option value="">所有题材</option></select>
+      <select id="archive-event-style" aria-label="按版式筛选事件" hidden><option value="">所有版式</option></select>
       <span id="archive-count" aria-live="polite"></span>
     </div>
     <div class="archive-body">
       <aside id="archive-index" aria-label="条目目录"></aside>
       <article id="archive-entry" aria-label="条目正文"></article>
     </div>
+    <div id="archive-story-map" hidden></div>
+    <div id="archive-references" hidden></div>
   </dialog>
 
   <div id="cast-pop" class="hidden" role="dialog" aria-modal="true" aria-label="人物小传">

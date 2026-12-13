@@ -192,19 +192,48 @@
   color: inherit;
   font: inherit;
   text-align: inherit;
-  text-decoration: underline dotted currentColor;
-  text-underline-offset: .2em;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+  text-decoration-color: #b5852f;
+  text-decoration-color: color-mix(in srgb, currentColor 60%, #b5852f);
+  text-underline-offset: .22em;
   cursor: pointer;
+}
+.mechanism-report-link::after,
+#ui .mechanism-metric::after,
+#county-board .attention-brief .attention-why::after {
+  content: "✧";
+  display: inline-block;
+  margin-inline-start: .15em;
+  font: 400 .56em/1 var(--sans, sans-serif);
+  vertical-align: .55em;
+  color: #c49a45;
+  color: color-mix(in srgb, currentColor 50%, #c49a45);
+  opacity: .62;
+  text-decoration-line: none;
+  pointer-events: none;
 }
 #ui .mechanism-metric:hover, .mechanism-report-link:hover, #county-board .attention-brief .attention-why:hover {
   text-decoration-style: solid;
 }
+:is(.mechanism-report-link, #ui .mechanism-metric):hover::after,
+:is(.mechanism-report-link, #ui .mechanism-metric):focus-visible::after { opacity: 1; }
 #log .mechanism-report-link { display: inline; margin-inline-end: .45em; color: #dbdfc4; }
 .mechanism-report-link:focus-visible, #ui .mechanism-metric:focus-visible {
   outline: 2px solid currentColor; outline-offset: 3px;
 }
 #county-board .attention-brief .attention-why[hidden] { display: none; }
 #county-board .attention-brief .attention-why { max-width: none; font-size: 13px; font-weight: 700; }
+.mechanism-report-link:has(.risk-link-caption)::after,
+#county-board .attention-brief .attention-why:has(.risk-link-caption)::after { content: none; }
+.risk-link-caption {
+  display: inline-block;
+  margin-inline-start: .45em;
+  font: 650 11px/1.4 var(--sans, sans-serif);
+  color: #f1d6a1;
+  white-space: nowrap;
+}
 #mechanism-origin { margin: 12px 0; padding: 9px 13px; border: 1px solid #ac9674; border-inline-start: 3px solid #946c3c; background: #f8efd9; }
 #mechanism-origin > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 7px; }
 #mechanism-origin h4, #mechanism-live-actions h4 { margin: 0; font-size: .96rem; }
@@ -223,6 +252,13 @@
 }
 #mechanism-live-actions { margin: 10px 0 13px; }
 #mechanism-action-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 6px; margin: 7px 0 0; padding: 0; list-style: none; }
+#mechanism-repair-summary { margin: 6px 0 8px; padding: 7px 10px; border-left: 2px solid #557564; background: #e3ddc1; color: #37483b; font: .84rem/1.55 var(--sans, sans-serif); }
 #mechanism-action-list li { padding: 7px 9px; border: 1px solid #af9c7b; background: #f7ecd5; font: .83rem/1.45 var(--sans, sans-serif); }
 #mechanism-action-list li span { display: block; color: #4e5c47; }
 #mechanism-action-list li[data-late] span { color: #7a432d; }
+
+#handbook-mechanisms .mechanism-branch button[data-actual-cause="forecast"] .mechanism-node-name::after {
+  content: " · 预报提到";
+}
+#mechanism-action-list .mechanism-action-effect { display: block; margin: 2px 0; color: #5e5039; }
+#mechanism-action-list button[data-mechanism-dispatch] { margin-top: 5px; padding: 2px 8px; font-size: .78rem; }

@@ -4,3 +4,5 @@ public/
 target/
 *.log
 .DS_Store
+dist/
+exports/

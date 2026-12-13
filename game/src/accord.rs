@@ -4,6 +4,8 @@ use crate::game::{Bulletin, City, Delta, Kind, Msg, DAYS, SEC_NAMES};
 use crate::magistrate::Task;
 use crate::watch::Work;
 
+pub const KEPT_TRUST: f64 = 6.0;
+
 pub struct Side {
     pub name: &'static str,
     pub speaker: &'static str,
@@ -64,6 +66,8 @@ pub struct Accords {
 }
 
 impl Accords {
+    pub fn upfront_labor(side: usize) -> f64 { SIDES[side].grant.labor }
+
     pub fn sides_kept(&self) -> u32 {
         self.kept_sides.count_ones()
     }
@@ -132,8 +136,8 @@ impl Accords {
             self.kept += 1;
             self.last_result[side] = Some((city.day, true));
             self.kept_sides |= 1 << side;
-            city.shift_fac(group.name, 6.0);
-            city.remember(group.name, 6.0);
+            city.shift_fac(group.name, KEPT_TRUST);
+            city.remember(group.name, KEPT_TRUST);
             let supplies = if city.civic_pressure && side == 2
                 && matches!(work, Work::Order(order) if order.def.id == "buygrain")
             {

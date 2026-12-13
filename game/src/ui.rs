@@ -9,7 +9,7 @@ use crate::neighbors;
 use crate::gate::{self, Operation, Trip};
 use crate::story::{self, Status, Story};
 use crate::watch::{self, Lane, Watch, Work};
-use crate::game::{fmt_n, fmt_wan, City, Ending, Kind, Msg, OrderDef, ORDERS, SEC_NAMES, DAYS};
+use crate::game::{fmt_n, fmt_wan, BankRisk, City, Ending, Kind, Msg, OrderDef, ORDERS, SEC_NAMES, DAYS};
 
 thread_local! { static REPLAY_RENDER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
@@ -76,10 +76,10 @@ pub fn set_mechanism_link(button: &web_sys::Element, node: &str, title: &str, no
     }
 }
 
-pub fn render_accounts(city: &City, desk: &Desk, accounts: &Accounts) {
+pub fn render_accounts(city: &City, watch: &Watch, desk: &Desk, accords: &Accords, accounts: &Accounts) {
     set_text("art-grain-cover", &grain_cover(city.grain, city));
     set_text("art-silver-buy", &format!("籴粮一船 {} 两", fmt_n(city.buy_cost())));
-    let quote = city.tax_assessment(city.day, city.flood > 1.0, city.plague, city.price, city.market_stock);
+    let quote = crate::risk::projected_tax(city, watch, desk, accords);
     let last = accounts.latest_night();
     let last_label = last.map_or_else(|| "商税每晚入账".to_owned(), |entry|
         format!("昨夜商税 +{} 两", fmt_n(entry.posting.funds.silver)));
@@ -91,6 +91,7 @@ pub fn render_accounts(city: &City, desk: &Desk, accounts: &Accounts) {
     set_text("tax-estimate", &estimate);
     if let Some(button) = el("tax-last") {
         let _ = button.set_attribute("data-short", if last.is_some_and(|entry| entry.posting.title == crate::accounts::SHORT_TAX) || loss.is_some() { "true" } else { "false" });
+        let _ = button.set_attribute("data-tax-posted", if last.is_some_and(|entry| entry.posting.title == crate::accounts::SHORT_TAX) { "true" } else { "false" });
         if let Some(entry) = last {
             set_mechanism_link(&button, "tax", entry.posting.title, &entry.note, &crate::mechanism_links::time_label(entry.time, true), "actual");
         } else {
@@ -107,15 +108,6 @@ pub fn render_accounts(city: &City, desk: &Desk, accounts: &Accounts) {
         set_text("account-alert", &label);
         if let Some(button) = el("account-alert") {
             let _ = button.set_attribute("title", &label);
-            if entry.posting.is_night() {
-                let _ = button.remove_attribute("data-act");
-                let _ = button.remove_attribute("data-accounts-open");
-                set_mechanism_link(&button, "tax", entry.posting.title, &entry.note, &crate::mechanism_links::time_label(entry.time, true), "actual");
-            } else {
-                let _ = button.remove_attribute("data-mechanism-open");
-                let _ = button.set_attribute("data-act", "accounts-read");
-                let _ = button.set_attribute("data-accounts-open", "");
-            }
         }
     }
     if !el("accounts-dialog").is_some_and(|dialog| dialog.has_attribute("open")) { return; }
@@ -204,6 +196,8 @@ fn bank_status(city: &City, bank: usize) -> &'static str {
         "close"
     } else if city.sections[bank].wet > 75.0 {
         "soaked"
+    } else if matches!(city.bank_risk(bank), BankRisk::Medium | BankRisk::High) {
+        "unstable"
     } else {
         "clear"
     }
@@ -267,7 +261,8 @@ pub fn render_risks(city: &City, watch: &Watch, desk: &Desk, accords: &Accords, 
             action: Action::Field(Task::ServePorridge), due: city.day * 24, urgent: false,
         });
     }
-    alerts.sort_by_key(|alert| (!alert.urgent, alert.due));
+    crate::risk::sort_alerts(&mut alerts, watch);
+    let river_pick = crate::risk::preventive_bank(city, &alerts);
     let mut rows = String::new();
     for a in &alerts {
         let (act, id, index, label, mark, reveal) = match a.action {
@@ -279,29 +274,52 @@ pub fn render_risks(city: &City, watch: &Watch, desk: &Desk, accords: &Accords, 
             Action::Field(Task::CountGrain) => ("guide-personal", "count", 1, "去点主仓", "#place-1".into(), ""),
             Action::Field(task) => ("field-guide", task.action_id(), task.bank().unwrap_or(0), task.name(), format!("#place-{}", task.place()), ""),
             Action::Case(id, place) => ("county-open", "", id, "看原来报", format!("#place-{place}"), ""),
-            Action::Council(side) => ("council", "", side, "听此方诉求", "#council-launch".into(), ""),
+            Action::Council(side) => {
+                let label = match a.key.as_str() {
+                    "labor-repair" if side == 1 => "找王里正",
+                    "ultimatum" if city.labor_petition().is_some() => "查看点役册",
+                    _ => "听此方诉求",
+                };
+                ("council", "", side, label, "#council-launch".into(), "")
+            }
             Action::Neighbor => ("neighbors", "", 0, "翻邻县簿", "#neighbors-launch".into(), ""),
             Action::Accounts => ("accounts-read", "book", 0, "核对钱粮账", "#accounts-launch".into(), ""),
             Action::Gate => ("scene", "", 0, "看南门备砖", "#place-0".into(), "#gate-prep-button"),
             Action::Mouth => ("scene", "", 0, "看堵口工序", "#place-0".into(), "#mouth-controls"),
             Action::River => ("scene", "", 0, "查看河防图", "#place-0".into(), "#river-compare"),
         };
-        let level = if a.urgent { "urgent" } else { "watch" };
+        let level = if a.urgent { "urgent" } else if a.opportunity() { "opportunity" } else { "watch" };
+        let level_label = match level { "urgent" => "紧急", "opportunity" => "可备办", _ => "留意" };
+        let balanced = crate::risk::balanced(a, river_pick, watch);
+        let limited = a.limited();
         let short = if matches!(a.topic, "县案" | "承诺" | "联呈" | "邻县" | "南门") {
             format!("余 {} 小时", a.due.saturating_sub(watch.time))
+        } else if let Some(bank) = a.key.strip_prefix("bank-").and_then(|index| index.parse::<usize>().ok()) {
+            let room = city.bank_clearance(bank) * 10.0;
+            let margin = if room < 0.0 { format!("越顶 {:.1} 尺", -room) }
+                else { format!("距堤顶 {room:.1} 尺") };
+            match a.action {
+                Action::Order(id, _) => format!("{margin} · {} {} 小时", crate::risk::order_name(id), watch::spec(id).hours),
+                Action::Bank(_) => format!("{margin} · 加筑 {} 小时", watch::spec("dike").hours),
+                _ => margin,
+            }
+        } else if matches!(a.key.as_str(), "grain" | "market" | "market-price" | "clinic") {
+            let hours = a.due.saturating_sub(watch.time);
+            if hours == 0 { "临到夜结".into() } else { format!("距预估结算 {hours} 小时") }
         } else if a.topic == "备办" || a.key == "shelter-food" {
             a.detail.split('。').next().unwrap_or_default().to_owned()
         } else { String::new() };
         let open_accounts = if matches!(a.action, Action::Accounts) { "data-accounts-open" } else { "" };
-        let heading = if let Some(node) = crate::mechanism_links::forecast_node(&a.key) {
+        let direct = matches!(a.action, Action::Case(_, _)) || a.opportunity();
+        let heading = if let Some(node) = crate::mechanism_links::forecast_node(&a.key).filter(|_| !direct) {
             let context = crate::mechanism_links::context(node, &a.title, &a.detail, &crate::mechanism_links::time_label(a.due, true), "forecast");
             let bank = a.key.strip_prefix("bank-").map_or_else(String::new, |i| format!(r#"data-mechanism-bank="{i}""#));
-            format!(r#"<button type="button" class="mechanism-report-link" aria-haspopup="dialog" data-mechanism-due="{}" {bank} {context}>{}</button>"#,
-                a.due, crate::mechanism_links::escape(&a.title))
+            format!(r#"<button type="button" class="mechanism-report-link" aria-haspopup="dialog" data-mechanism-due="{}" data-mechanism-alert="{}" {bank} {context}>{} <span class="risk-link-caption">看原因与补救 ↗</span></button>"#,
+                a.due, a.key, crate::mechanism_links::escape(&a.title))
         } else { crate::mechanism_links::escape(&a.title) };
         rows.push_str(&format!(
-            r#"<li data-alert="{key}" data-topic="{topic}" data-level="{level}" data-mark="{mark}" data-reveal="{reveal}" data-short="{short}">
-                <strong>{heading}</strong><p>{detail}</p><button type="button" {open_accounts} data-act="{act}" data-id="{id}" data-i="{index}">{label}</button></li>"#,
+            r#"<li data-alert="{key}" data-topic="{topic}" data-level="{level}" data-mark="{mark}" data-reveal="{reveal}" data-short="{short}" data-balanced="{balanced}" data-limited="{limited}">
+                <div class="risk-list-heading"><span class="risk-list-seal">{level_label}</span><strong>{heading}</strong></div><p>{detail}</p><button type="button" {open_accounts} data-act="{act}" data-id="{id}" data-i="{index}">{label}</button></li>"#,
             key = a.key, topic = a.topic, detail = a.detail,
         ));
     }
@@ -331,17 +349,30 @@ fn render_river_command(city: &City, watch: &Watch, phase_plan: bool) {
     let crest_close = peak.as_ref().is_some_and(|surge| surge.days <= 3 && room <= surge.rise);
     let soaked = (0..SEC_NAMES.len()).filter(|&index| bank_status(city, index) == "soaked")
         .max_by(|&a, &b| city.sections[a].wet.total_cmp(&city.sections[b].wet));
-    let (risk_bank, level, category, message) = match bank_status(city, critical) {
-        "breach" => (critical, "urgent", "决口", "口门未合".to_owned()),
-        "over" => (critical, "urgent", "紧急堤情", clearance_label(room)),
-        "close" => (critical, if room == 0.0 { "urgent" } else { "watch" }, "水逼堤顶", clearance_label(room)),
+    let unstable = (0..SEC_NAMES.len()).filter(|&index| bank_status(city, index) == "unstable")
+        .max_by(|&a, &b| city.bank_breach_risk_today(a).total_cmp(&city.bank_breach_risk_today(b)));
+    let (risk_bank, level, category, message) = match (bank_status(city, critical), unstable) {
+        ("breach", _) => (critical, "urgent", "决口", "口门未合".to_owned()),
+        ("over", _) => (critical, "urgent", "紧急堤情", clearance_label(room)),
+        ("close", _) => (critical, if room == 0.0 { "urgent" } else { "watch" }, "水逼堤顶", clearance_label(room)),
         _ if crest_close => (critical, "watch", "汛峰压堤", "预计漫顶".to_owned()),
+        (_, Some(index)) => (index, "watch", "堤身待验", "宜巡查".to_owned()),
         _ => soaked.map_or_else(|| (critical, "calm", "余量最小", clearance_label(room)),
             |index| (index, "watch", "浸透偏深", "宜巡验".to_owned())),
     };
+    let bank_link = |bank, breach, category: &str, message: &str| {
+        let node = if breach { "mouth" } else { "margin" };
+        let title = format!("{} · {category}", SEC_NAMES[bank]);
+        let note = format!("{message}。{}", city.bank_head_components(bank));
+        let when = crate::mechanism_links::time_label(watch.time, false);
+        let context = crate::mechanism_links::context(node, &title, &note, &when, "reading");
+        format!(r#"data-mechanism-bank="{bank}" {context} aria-haspopup="dialog""#)
+    };
     let name = SEC_NAMES[risk_bank];
-    let bank_button = if open_breach {
-        format!(r##"<a class="river-readout river-risk" data-level="{level}" href="#mouth-controls"><span>{category}</span><strong>{name}<small>{message}</small></strong></a>"##)
+    let bank_button = if level != "calm" {
+        let link = bank_link(risk_bank, open_breach, category, &message);
+        format!(r#"<button type="button" class="river-readout river-risk" data-level="{level}" {link}>
+          <span>{category} <small class="risk-link-caption">看原因与补救 ↗</small></span><strong>{name}<small>{message}</small></strong></button>"#)
     } else {
         let disabled = if phase_plan { "" } else { "disabled" };
         format!(r#"<button type="button" class="river-readout river-risk" data-level="{level}" data-act="field-dike" data-id="guide" data-i="{risk_bank}" title="查看{name}拟批" {disabled}>
@@ -372,24 +403,36 @@ fn render_river_command(city: &City, watch: &Watch, phase_plan: bool) {
     ));
     let scale = city.dike_cap().max(10.6);
     let position = |height: f64| (height / scale * 100.0).clamp(0.0, 99.8);
-    let mut rows = String::from(r#"<div class="river-comparison-legend"><span>本段迎水</span><span>堤顶</span><span>汛峰估计</span></div><div class="river-compare-grid">"#);
+    let mut rows = String::from(r#"<div class="river-comparison-legend"><span>折算水势</span><span>堤顶</span><span>汛峰估计</span></div><div class="river-compare-grid">"#);
     for (index, name) in SEC_NAMES.iter().enumerate() {
         let section = &city.sections[index];
         let water = city.pressure(index);
         let flooded = open_breach && city.breach_sec == index;
         let status = bank_status(city, index);
         let label = if flooded { "口门未合".into() } else { clearance_label(section.dike - water) };
+        let risk = city.bank_risk(index);
+        let components = city.bank_head_components(index);
+        let summary = if flooded { "已敞口".into() } else { format!("险度 {}", risk.label()) };
+        let grade = match risk { BankRisk::Low => "low", BankRisk::Medium => "medium", BankRisk::High => "high", BankRisk::Open => "open" };
         let level = if flooded || water >= section.dike { "urgent" }
-            else if section.dike - water <= 0.55 || peak.as_ref().is_some_and(|c| c.days <= 3 && water + c.rise >= section.dike) { "watch" }
+            else if risk != BankRisk::Low || section.dike - water <= 0.55 || peak.as_ref().is_some_and(|c| c.days <= 3 && water + c.rise >= section.dike) { "watch" }
             else { "" };
         let outlook = peak.as_ref().map_or(water, |c| water + c.rise);
         let marker = if peak.is_some() { "<i></i>" } else { "" };
-        let focus = if index == critical { "<small>最险</small>" } else { "" };
+        let focus = if !open_breach && index == critical { "<small class=\"bank-critical\">余量最小</small>" } else { "" };
+        let (activation, caption) = if level.is_empty() {
+            let disabled = if phase_plan { "" } else { "disabled" };
+            (format!(r#"data-act="field-dike" data-id="guide" {disabled}"#), "")
+        } else {
+            let note = format!("{label}，{summary}");
+            (bank_link(index, flooded, if flooded { "合龙" } else { "堤段险情" }, &note),
+                r#"<small class="risk-link-caption">看原因与补救 ↗</small>"#)
+        };
         rows.push_str(&format!(
-            r#"<button type="button" data-act="field-dike" data-id="guide" data-i="{index}" data-risk="{status}" data-level="{level}" title="本段迎水 {water:.2} 丈，堤顶 {dike:.2} 丈" {disabled}>
-             <span class="bank-line"><span class="bank-name">{name}</span>{focus}<strong class="bank-margin">{label}</strong></span>
-             <span class="river-ruler" style="--water:{wetline:.2}%;--crest:{height:.2}%;--outlook:{forecast:.2}%" aria-hidden="true">{marker}</span></button>"#,
-            disabled = if phase_plan { "" } else { "disabled" }, wetline = position(water), height = position(section.dike),
+            r#"<button type="button" {activation} data-i="{index}" data-risk="{status}" data-level="{level}" title="折算水势 {water:.2} 丈，堤顶 {dike:.2} 丈。{components}">
+             <span class="bank-line"><span class="bank-name">{name}</span>{focus}<small class="bank-risk-grade" data-grade="{grade}">{summary}</small><strong class="bank-margin">{label}</strong></span>
+             <span class="river-ruler" style="--water:{wetline:.2}%;--crest:{height:.2}%;--outlook:{forecast:.2}%" aria-hidden="true">{marker}</span>{caption}</button>"#,
+            wetline = position(water), height = position(section.dike),
             forecast = position(outlook), dike = section.dike,
         ));
     }
@@ -417,6 +460,11 @@ pub fn render(
             else if angry.value < 26.0 { format!("{}已不愿合作", angry.name) }
             else if overdue { "今日有约到期".into() } else { "查看各方约定".into() };
         let _ = launch.set_attribute("title", &notice);
+        if let Some(terms) = city.labor_petition() {
+            let _ = launch.set_attribute("data-i", &terms.a.to_string());
+        } else {
+            let _ = launch.remove_attribute("data-i");
+        }
         let warn = city.polity.ultimatum.is_some() || angry.value < 26.0 || overdue;
         let _ = launch.set_attribute("data-concern", if warn { "true" } else { "false" });
     }
@@ -493,9 +541,11 @@ pub fn render(
 
     // 城中
     let mut s = String::new();
-    let hardship = City::market_hardship(city.price, city.market_stock);
+    let hardship = city.market_hardship(city.price, city.market_stock);
     let civic_price = city.civic_pressure.then(|| {
-        if hardship >= 0.04 { format!("民心承压 · 商税折减约 {:.0}%", hardship * 24.0) }
+        if city.livelihood_balance && city.price > 0.70 {
+            format!("米价过七钱 · 此项折税约 {:.0}%", hardship * 24.0)
+        } else if hardship >= 0.04 { format!("民心承压 · 商税折减约 {:.0}%", hardship * 24.0) }
         else { "米价尚可负担".into() }
     });
     let price_note = if city.price >= 0.80 {
@@ -562,7 +612,13 @@ pub fn render(
             })
             .collect::<String>()
     ));
-    if let Some(text) = city.ultimatum_text() {
+    if let Some(terms) = city.labor_petition() {
+        let text = city.ultimatum_text().unwrap_or_default();
+        let progress = city.ultimatum_progress().unwrap_or_default();
+        let disabled = if phase_plan { "" } else { "disabled" };
+        s.push_str(&format!(r#"<div class="ultimatum"><b>劳役联呈</b><span>{text} {progress}</span>
+            <button class="mechanism-report-link" data-act="council" data-i="{}" {disabled}>查看点役册</button></div>"#, terms.a));
+    } else if let Some(text) = city.ultimatum_text() {
         s.push_str(&format!(
             "<div class=\"ultimatum\"><b>联手逼宫</b><span>{text} 期前向其中一方示好（输粟助漕、籴粮或发工钱），同盟会先散；被抛下的一方会记恨。</span></div>"
         ));
@@ -573,21 +629,23 @@ pub fn render(
     if city.day < city.polity.work_slow {
         s.push_str(&format!("<div class=\"ultimatum closed\"><b>河工抗役</b><span>还有 {} 日。加筑、浚河、开渠都出工不出力。</span></div>", city.polity.work_slow - city.day));
     }
-    // 一方太盛、一方太弱，不必等你得罪谁，他们自己就会生事。
-    // 城栏只报真会找上门的那一对；这一对已经了结、城中却仍失衡时，只提醒人心在损。
-    if let Some((top, low, _)) = city.power_pair() {
-        s.push_str(&format!(
-            "<div class=\"ultimatum closed\"><b>势倾</b><span>{}势盛（{:.0}），{}受压（{:.0}）。人心被两边拉扯着日损，再没人管，迟早生事。</span></div>",
-            city.factions[top].name, city.factions[top].value, city.factions[low].name, city.factions[low].value
-        ));
-    } else {
-        let (top, low, spread) = city.power_rank();
-        if spread >= 24.0 {
-            s.push_str(&format!(
-                "<div class=\"ultimatum closed\"><b>势倾</b><span>{}势盛（{:.0}），{}受压（{:.0}）。人心被两边拉扯着日损。</span></div>",
-                city.factions[top].name, city.factions[top].value, city.factions[low].name, city.factions[low].value
-            ));
-        }
+    let (top, low, spread, loss, _) = city.projected_tilt();
+    let conflict = city.power_pair().and_then(|(strong, weak, _)| {
+        events::power_story(strong, weak).map(|event| format!("{}与{}可能因《{}》起争执。",
+            city.factions[strong].name, city.factions[weak].name, event.title))
+    });
+    if loss > 0.0 || city.power_rank().2 >= 24.0 || conflict.is_some() {
+        let headline = if loss > 0.0 {
+            format!("{}与{}信任差约 {spread:.1} 点，今夜预计扣民心 {loss:.2} 点。", city.factions[top].name, city.factions[low].name)
+        } else { "按眼下关系，今夜势倾项预计扣民心 0 点。".into() };
+        s.push_str(&format!(r#"<div class="ultimatum closed"><b><button type="button" class="mechanism-report-link"
+            data-mechanism-open="tilt" aria-haspopup="dialog">势倾</button></b><span>{headline}{}</span></div>"#,
+            conflict.as_deref().unwrap_or("")));
+    }
+    if city.draft_count >= 2 && city.day.saturating_sub(city.last_conscript) <= 8 && city.polity.ultimatum.is_none() {
+        s.push_str(&format!(r#"<div class="ultimatum"><b><button type="button" class="mechanism-report-link"
+            data-mechanism-open="coalition" aria-haspopup="dialog">劳役联呈条件</button></b><span>{}</span></div>"#,
+            crate::mechanism_links::escape(&city.conscription_outlook())));
     }
     let mut pending = String::new();
     for (side, promise) in accords.active.iter().enumerate() {
@@ -599,8 +657,13 @@ pub fn render(
         }
     }
     if !pending.is_empty() { s.push_str(&format!("<div class=\"accord-pending\" aria-label=\"待销约定\">{pending}</div>")); }
-    s.push_str(&stat("疫势", &format!("{:.0}", city.plague), "", if city.plague >= 48.0 { "down" } else { "" },
-        "过四十八开始病死；过五十商税减少；过六十民心日损。施药、掩骼、分棚错队能压。"));
+    let health_threshold = city.plague_market_threshold();
+    s.push_str(&stat("疫势", &format!("{:.1}", city.plague), "", if city.plague > 48.0 { "down" } else { "" },
+        &format!("超过 48 有夜间病亡，超过 50 商税乘 0.85，超过 {health_threshold:.0} 每夜民心减 0.8、商贾信任减 0.4。")));
+    if !city.plague_last.is_empty() {
+        s.push_str(&format!(r#"<div class="livelihood-reading plague-reading"><button type="button" class="mechanism-report-link" data-mechanism-open="plague" aria-haspopup="dialog">昨夜疫势账</button><small>{}</small></div>"#,
+            crate::mechanism_links::escape(&city.plague_last)));
+    }
     if city.midseason_relief {
         let loss = city.clinic_crew_loss(city.clinic_waiting);
         let level = if city.clinic_waiting >= crate::game::CLINIC_OVERLOAD_COUNT || loss > 0.0 { "urgent" }
@@ -609,7 +672,13 @@ pub fn render(
         let staffing = if loss > 0.0 {
             format!("{}若留到夜结，明早点役少 {:.0} 人。", if reasons.is_empty() { "" } else { "。" }, loss)
         } else { String::new() };
-        s.push_str(&format!("<div class=\"livelihood-reading clinic-reading\" data-level=\"{level}\"><strong><button type=\"button\" class=\"mechanism-report-link\" data-mechanism-open=\"clinic\" aria-haspopup=\"dialog\">病坊 · {} 人待诊</button></strong><span>昨夜新到 {} 人 · 接诊 {} 人</span><small>{reasons}{staffing}</small></div>",
+        let backlog = city.clinic_waiting >= crate::game::CLINIC_WATCH_COUNT;
+        let overload = if level == "urgent" { "data-overload=\"true\"" } else { "" };
+        let note = format!("当前 {} 人待诊，昨夜新到 {} 人、接诊 {} 人。{}{}",
+            city.clinic_waiting, city.clinic_new, city.clinic_seen, reasons, staffing);
+        let context = crate::mechanism_links::context("clinic", "病坊候诊", &note,
+            &crate::mechanism_links::time_label(watch.time, false), "reading");
+        s.push_str(&format!("<div class=\"livelihood-reading clinic-reading\" data-level=\"{level}\"><strong><button type=\"button\" class=\"mechanism-report-link\" data-backlog=\"{backlog}\" {overload} {context} aria-haspopup=\"dialog\">病坊 · {} 人待诊</button></strong><span>昨夜新到 {} 人 · 接诊 {} 人</span><small>{reasons}{staffing}</small></div>",
             city.clinic_waiting, city.clinic_new, city.clinic_seen));
     }
     s.push_str(&thread_html(city));
@@ -626,6 +695,13 @@ pub fn render(
     if city.sheltered > 0.5 {
         s.push_str(&stat("首批上高阜", &fmt_n(city.sheltered), "人", "", "决口时人在高处，伤亡会少；但棚户挤在一处，疫气会添。"));
     }
+    for (label, until, note) in [
+        ("分棚缓增", if city.livelihood_watch || city.midseason_relief { city.shelter_queues_until() } else { 0 }, "分棚办结后缓解拥挤、湿冷或积水造成的新病例。"),
+        ("赈粥供食", city.porridge_relief_ends(), if city.civic_pressure { "供食可减轻高价带来的民心和流民信任损失。" } else { "可查这几夜是否已经给棚户供食。" }),
+    ] {
+        let nights = until.saturating_sub(city.day);
+        if nights > 0 { s.push_str(&stat(label, &format!("余 {nights} 夜"), "", "up", note)); }
+    }
     if city.bless > 0 {
         s.push_str(&stat("祭典余荫", &format!("{}夜", city.bless), "", "up", "河工守夜更勤，隐患长得慢。"));
     }
@@ -638,7 +714,7 @@ pub fn render(
     set_html("stats", &s);
 
     if let Some(side) = council {
-        render_council(city, accords, side);
+        render_council(city, watch, accords, side);
     } else if neighbors_open {
         render_neighbors(city, watch);
     } else {
@@ -836,6 +912,7 @@ fn render_watch(city: &City, watch: &Watch, plan: bool, picking: bool, running: 
                 _ if working => ("working", "施工中".into(), "工"),
                 "close" => ("warning", clearance_label(city.bank_clearance(i)), "险"),
                 "soaked" => ("warning", "浸透偏深".into(), "湿"),
+                "unstable" => ("warning", "堤身待验".into(), "查"),
                 _ => ("quiet", clearance_label(city.bank_clearance(i)), ""),
             };
             let _ = btn.set_attribute("data-state", state);
@@ -1173,7 +1250,53 @@ fn order_lack(city: &City, watch: &Watch, order: &OrderDef, bank: Option<usize>)
     city.can_order(order.id).err()
 }
 
-fn render_council(city: &City, accords: &Accords, side: usize) {
+fn labor_petition_sheet(city: &City, watch: &Watch, terms: crate::game::Ultimatum) -> String {
+    use crate::game::{FIELD_LEAVE_CREW, LABOR_PETITION_MIN_CREW, LABOR_PETITION_TRUST, LaborReply};
+    let after = city.labor - FIELD_LEAVE_CREW;
+    let options = if let Some(reply) = city.polity.labor_reply {
+        let status = match reply {
+            LaborReply::ReturnToFields => "已回批 · 放一班回田",
+            LaborReply::KeepCrews => "已回批 · 保留原堤班",
+        };
+        format!(r#"<p class="labor-reply-seal">{status}</p>"#)
+    } else {
+        let disabled = if after < 0.0 { "disabled" } else { "" };
+        let after_note = if after < 0.0 { "眼下可调人手不足十二人。".to_owned() }
+            else if after < LABOR_PETITION_MIN_CREW {
+                format!("当前余 {after:.0} 人，低于到期所需的 {LABOR_PETITION_MIN_CREW:.0} 人。")
+            } else { format!("当前余 {after:.0} 人。") };
+        format!(r#"<div class="labor-petition-options">
+            <button type="button" data-act="labor-reply" data-i="0" {disabled}><strong>放一班回田</strong>
+                <span>至第 {due} 日夜结前，可调夫役少 {FIELD_LEAVE_CREW:.0} 人。农户信任 +{LABOR_PETITION_TRUST:.0}。{after_note}</span></button>
+            <button type="button" data-act="labor-reply" data-i="1"><strong>保留原堤班</strong>
+                <span>眼下仍有 {crew:.0} 人可调。村里缺人耕作，农户信任 −{LABOR_PETITION_TRUST:.0}。</span></button>
+            </div>"#, due=terms.due, crew=city.labor)
+    };
+    let progress = city.ultimatum_progress().unwrap_or_default();
+    let advice = crate::risk::politics::petition(city, watch);
+    let forecast = advice.as_ref().map_or("", |plan| plan.summary.as_str());
+    let shortage = city.labor < LABOR_PETITION_MIN_CREW
+        + if city.polity.labor_reply.is_none() { FIELD_LEAVE_CREW } else { 0.0 };
+    let favor = if shortage && city.favor_of("农户") > 0 {
+        r#"<button type="button" class="labor-borrow" data-act="favor" data-id="农户">请王里正通融，增调 35 人</button>
+           <p class="labor-petition-terms">用一份农户人情，当场补人，农户信任 −3。停征日数照旧。</p>"#
+    } else { "" };
+    format!(r#"<section class="labor-petition" aria-labelledby="labor-petition-title">
+        <header><h3 id="labor-petition-title"><button type="button" data-gloss-term="点役册" aria-haspopup="dialog">点役册</button></h3>
+        <span>第 {due} 日夜结前回批</span></header>
+        <p><b>王里正</b>「再不放人回田，几家就赶不上下种了。」</p>
+        <p><b>老杜</b>「能放一班，但临水时，手里得留二十六个人能调。」</p>
+        <p class="labor-petition-progress">{progress}</p>
+        <p class="labor-petition-terms">{forecast}</p>
+        {favor}
+        {options}
+        <p class="labor-petition-terms">到期查回批、停征三日和留班人数。失期后两日，加筑、浚河与开渠的成效会打折。</p>
+        </section>"#, due=terms.due)
+}
+
+fn render_council(city: &City, watch: &Watch, accords: &Accords, side: usize) {
+    let opening = el("orders").is_some_and(|orders|
+        orders.query_selector(".accord-tabs").ok().flatten().is_none());
     let group = &SIDES[side];
     let portrait = crate::cast::bust(crate::cast::find(group.speaker));
     let promise = accords.proposed(city, side);
@@ -1229,7 +1352,9 @@ fn render_council(city: &City, accords: &Accords, side: usize) {
     } else { "" };
     let (want, hold) = faction_agenda(side);
     let effect = faction_effect(city, side);
-    let allied = city.polity.ultimatum.filter(|u| u.a == side || u.b == side)
+    let labor_sheet = city.labor_petition().filter(|u| u.a == side || u.b == side)
+        .map(|u| labor_petition_sheet(city, watch, u)).unwrap_or_default();
+    let allied = city.polity.ultimatum.filter(|u| labor_sheet.is_empty() && (u.a == side || u.b == side))
         .and_then(|_| city.ultimatum_text())
         .map(|terms| format!("<div class=\"dispatch-warning\"><strong>两方联呈</strong><p>{terms}</p><p>{}</p></div>",
             city.ultimatum_progress().unwrap_or_default())).unwrap_or_default();
@@ -1237,7 +1362,7 @@ fn render_council(city: &City, accords: &Accords, side: usize) {
     set_text("order-room", "五方议事");
     set_text("ord-sub", state);
     set_html("orders", &format!(
-        "<div class=\"accord-tabs\" role=\"group\" aria-label=\"议事对象\">{tabs}</div>\
+        "<div class=\"accord-tabs\" role=\"group\" aria-label=\"议事对象\">{tabs}</div>{labor_sheet}\
          <section class=\"accord-sheet\" aria-label=\"{}的约定\">\
          <div class=\"accord-person\">{portrait}<div><h3>{}</h3><span>信任 {:.0}</span></div></div>\
          <p class=\"accord-voice\">{}</p>\
@@ -1250,6 +1375,11 @@ fn render_council(city: &City, accords: &Accords, side: usize) {
         if active { "已交" } else { "愿出" }, group.advance,
         Accords::target(side, promise), promise.due
     ));
+    if opening {
+        if let Some(anchor) = el("orders").and_then(|node| node.query_selector(".accord-tabs").ok().flatten()) {
+            anchor.scroll_into_view();
+        }
+    }
 }
 
 /// 邻县簿：三家各自的来信、关系与上次往来；回信即动朝誉。
@@ -1329,7 +1459,7 @@ fn render_river_neighbors(city: &City, watch: &Watch) {
     use std::fmt::Write;
     use crate::neighbor_cases;
     let mut html = format!(
-        r#"<div class="nb-river-intro"><p>看哪条路断、哪一班人腾得出。办完来函逐件记朝誉；全应封丘会防后，北堤浸透或临近汛峰时，还可能来函请送夜班口粮。</p>
+        r#"<div class="nb-river-intro"><p>看哪条路断、哪一班人腾得出。办完来函逐件记朝誉；应下的差事办结后，对方仍会按本县水情再来续函，续函另计限期。</p>
         <button type="button" data-atlas-open="neighbors" aria-haspopup="dialog">看三县方位</button>
         <span>朝誉 {:.0}</span></div>"#, city.court);
     let mut order = [0, 1, 2];
@@ -1341,8 +1471,9 @@ fn render_river_neighbors(city: &City, watch: &Watch) {
         if let Some((ask, case)) = n.ask.and_then(|ask| neighbor_cases::get(ask.kind).map(|case| (ask, case))) {
             let hours = ask.due.saturating_sub(1).saturating_mul(24).saturating_sub(watch.time);
             let stamp = crate::folio::neighbor_severity(ask.kind, hours).stamp();
+            let thread = crate::story::threads::neighbor(ask.kind).name();
             let _ = write!(html,
-                r#"<h3 class="nb-case-title case-heading-meta">{stamp}<span>{}</span></h3><p class="nb-due">第 {} 日夜前回覆</p>
+                r#"<h3 class="nb-case-title case-heading-meta">{stamp}<span>{}</span></h3><p class="nb-due">{thread} · 第 {} 日夜前回覆</p>
                 <p class="nb-ask">{}</p><p class="nb-cost">{}</p>
                 <button type="button" class="nb-atlas" data-atlas-open="{}">看地点与河路</button>
                 <div class="nb-river-actions">"#,
@@ -1385,6 +1516,9 @@ fn render_river_neighbors(city: &City, watch: &Watch) {
                 let concern = ["汛峰将至，互报水位。东段进水后，另议接应。", "北岸看汛势、险脚和夜班能不能接上。", "西路先看筏口通不通，城中有积水再议会工。"];
                 let _ = write!(html, "<p class=\"nb-cost\">{}</p>", concern[i]);
             }
+            if neighbor_cases::followup_owed(city, i) {
+                html.push_str("<p class=\"nb-cost\">上回全应了封丘会防。北堤若转浸透，或临近汛峰，封丘可能再来函请夜班口粮。</p>");
+            }
             if let Some(job) = watch.jobs.iter().find(|job| matches!(job.work, Work::NeighborAid(aid) if aid.county == i)) {
                 let _ = write!(html, "<p class=\"nb-due\">{} · {}</p>", job.name(), arrival(watch, job.due));
             }
@@ -1423,8 +1557,8 @@ fn render_order_book(city: &City, watch: &Watch, desk: &Desk, plan: bool, place:
     }
     if place == 1 {
         html.push_str(&format!(
-            "<section class=\"duty-group\"><h3>高仓 · 备粮</h3><p class=\"crew-status\">实存 {:.0} 石</p><ul>{}{}</ul></section>",
-            desk.reserve, field_order_line(Task::StoreGrain, city, watch, desk),
+            "<section class=\"duty-group\"><h3>高仓 · 备粮</h3><p class=\"crew-status\">实存 {:.0}／{:.0} 石</p><ul>{}{}</ul></section>",
+            desk.reserve, city.reserve_capacity(), field_order_line(Task::StoreGrain, city, watch, desk),
             field_order_line(Task::OpenReserve, city, watch, desk)
         ));
     }
@@ -1494,7 +1628,7 @@ fn draft_html(city: &City, watch: &Watch, desk: &Desk, od: &OrderDef, bank: Opti
             if city.fac("流民") < 30.0 { 6 } else { 3 }
         ),
         "conscript" => format!(
-            "按眼下各村出工意愿，预计添 {} 名夫役。农户信任减 8；连日点役可能招来联呈。",
+            "按眼下各村出工意愿，预计添 {} 名夫役。农户信任减 8。第 12 日夜结起才查联呈条件，办结回报会注明日期。",
             city.conscript_yield()
         ),
         "levy" => {
@@ -1515,14 +1649,15 @@ fn draft_html(city: &City, watch: &Watch, desk: &Desk, od: &OrderDef, bank: Opti
             format!("最早第 {} 日可请赈。照当前朝誉，{tier}，预计粮 {} 石、银 {} 两。以回报时朝誉核定，到账时扣朝誉 9。",
                 city.relief_eligible_day(), fmt_n(grain), fmt_n(silver))
         }
+        "tribute" => format!("渡船回报时朝誉 +{:.0}", city.tribute_court_gain()),
         _ => od.fx.to_string(),
     };
     let mut field = String::new();
     let target = bank.map_or("", |i| {
         let sec = &city.sections[i];
         field = format!(
-            "<p class=\"dispatch-context\">{}。堤顶 {:.2} 丈，本段迎水 {:.2} 丈。堤身浸透 {:.0}／100。</p>",
-            clearance_label(city.bank_clearance(i)), sec.dike, city.pressure(i), sec.wet
+            "<p class=\"dispatch-context\">{}。堤顶 {:.2} 丈，折算水势 {:.2} 丈。堤身浸透 {:.0}／100。</p><p class=\"dispatch-context\">{} {}</p>",
+            clearance_label(city.bank_clearance(i)), sec.dike, city.pressure(i), sec.wet, city.bank_head_components(i), city.bank_wear_reading(i)
         );
         SEC_NAMES[i]
     });
@@ -1705,7 +1840,6 @@ fn thread_html(city: &City) -> String {
     const NAMES: &[(&str, &str)] = &[
         ("ev_crowded", "城内拥挤"),
         ("ev_gate_cry", "城外哭声"),
-        ("ev_farm_widow", "田里只剩妇人"),
         ("ev_new_river", "新堤未实"),
         ("ev_levied", "富户闭市"),
         ("ev_sold_high", "米出城门"),
@@ -1864,15 +1998,13 @@ fn strategy_option(city: &City, index: usize, op: &events::Opt) -> String {
     format!("<span class=\"strategy-instant\">支银 {} 两 · {now}</span><span class=\"strategy-later\"><strong>{}</strong> {afterward}</span>", fmt_n(-op.d.silver), op.detail)
 }
 
-pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, step: usize, known: &[&'static str]) {
+pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, story: &Story, step: usize, known: &[&'static str]) {
+    use crate::story::threads;
     let severity = crate::folio::event_severity(ev.id);
-    let rhythm = match ev.id {
-        "censor" | "estimate" | "estimate_copy" | "estimate_debt" | "tickets"
-        | "audit_clear" | "audit_debt" | "audit_paid" => "audit",
-        "opening" | "strategy_briefing" | "last" | "court_session" | "xiangfu_reports" => "chapter",
-        _ if severity == crate::folio::Severity::Urgent => "response",
-        _ => "note",
-    };
+    let style = crate::folio::CardStyle::event(ev.id);
+    let rhythm = style.rhythm();
+    let (setup, decision) = crate::scene_briefs::event_context(ev.id);
+    let setup = if setup.is_empty() { ev.body } else { setup };
     if let Some(modal) = el("modal") {
         let _ = modal.set_attribute("data-gloss-scene", ev.id);
         let _ = modal.set_attribute("data-rhythm", rhythm);
@@ -1895,6 +2027,19 @@ pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, step: usize, known:
     set_text("m-kicker", &kicker);
     set_text("m-title", ev.title);
     if step == 0 {
+        if let Some(button) = el("event-story-map") {
+            let _ = button.set_attribute("data-story-map", ev.id);
+        }
+        set_text("m-style-name", style.label());
+        set_text("m-style-cue", style.cue());
+        let thread = threads::event(ev.id);
+        set_text("m-thread", thread.map_or("", threads::Thread::name));
+        show("m-thread", thread.is_some());
+        let trail = threads::event_trail(ev.id, city, story);
+        let previous = if trail.is_some() { None } else { threads::event_context(ev.id, city, story) };
+        set_html("m-story-trail", &trail.map(crate::folio::story_trail)
+            .unwrap_or_else(|| crate::folio::scene_sequence(setup, previous.as_deref(), decision)));
+        if let Some(panel) = el("m-story-trail") { let _ = panel.remove_attribute("hidden"); }
         set_html("m-seal", &severity.stamp());
         let plate = crate::folio::event(ev.id);
         let bank = match ev.id {
@@ -1912,7 +2057,6 @@ pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, step: usize, known:
         };
         set_html("m-folio", &folio);
     }
-    let (setup, decision) = crate::scene_briefs::event_context(ev.id);
     let record_ids = crate::scene_briefs::archive_ids(ev.id);
     let has_evidence = !record_ids.is_empty() || !ev.source.is_empty();
     if step == 0 && has_evidence {
@@ -1935,7 +2079,6 @@ pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, step: usize, known:
     let revealed = events::spoken_step(&beats, step);
     let end = revealed + 1 >= beats.len();
     if step == 0 {
-        set_text("m-stage", if setup.is_empty() { ev.body } else { setup });
         let exhibits = crate::scene_briefs::event_exhibits(ev.id);
         show("m-documents", exhibits.is_some());
         if let Some(items) = exhibits {
@@ -1983,7 +2126,9 @@ pub fn show_event(ev: &EventDef, city: &City, watch: &Watch, step: usize, known:
             } else {
                 let timing = assignment.map_or_else(String::new, |(lane, hours, _)|
                     format!(r#"<span class="decision-timing">{}领差 · {hours} 小时回报</span>"#, lane.word()));
-                format!(r#"<span class="decision-action">{note}</span>{timing}"#)
+                let reason = threads::event_choice(ev.id, i, city)
+                    .map_or_else(String::new, |text| format!(r#"<span class="decision-reason">{text}</span>"#));
+                format!(r#"<span class="decision-action">{note}</span>{reason}{timing}"#)
             };
             let obstacle = lack.map_or_else(String::new, |reason| {
                 let text = assignment.and_then(|(lane, _, _)| watch.active(lane))
@@ -2103,10 +2248,15 @@ pub fn intro(resume: Option<(u32, u32)>, confirm_new: bool, note: &str) {
     set_html("veil-inner", &format!(
         "<div class=\"epi\">道光二十一年 · 河南祥符</div>\
          <h1>百日雨</h1>\
-         <p class=\"lead\">你是祥符知县顾衡。五更未过，黄河涨了。门房还没点灯，报信的人已经敲了三下门。</p>\
+         <p class=\"lead\">你是祥符知县顾衡，县衙就设在河南省城开封。五更未过，黄河涨了。门房还没点灯，报信的人已经敲了三下门。</p>\
          <div class=\"home-actions\">{resume}{start}</div>\
-         <nav class=\"home-reading\" aria-label=\"游玩前可阅读\"><button type=\"button\" data-lead-open aria-haspopup=\"dialog\" aria-controls=\"lead-dialog\">知县一本通 · 新手指引</button><button type=\"button\" data-gloss-launch aria-haspopup=\"dialog\">河防星图</button><button type=\"button\" data-archive=\"H02\" aria-haspopup=\"dialog\">道光水患档案</button><button type=\"button\" data-verification-open aria-haspopup=\"dialog\" aria-controls=\"verification-dialog\">作品核验</button></nav>\
-         <details class=\"home-trials\"><summary>试演</summary><div class=\"trial-list\"><button class=\"trial\" data-act=\"gate-demo\">南门抢险</button><button class=\"trial\" data-act=\"demo\">料船与合龙</button><button class=\"trial\" data-act=\"neighbor-demo\">三县来函</button></div></details>\
+         <div class=\"home-secondary\">\
+           <button type=\"button\" data-lead-open aria-haspopup=\"dialog\" aria-controls=\"lead-dialog\">新手指引</button>\
+           <details class=\"home-extras\"><summary>查阅与试演</summary><div class=\"home-extras-body\">\
+             <nav class=\"home-reading\" aria-label=\"查阅\"><button type=\"button\" data-story-map=\"\" aria-haspopup=\"dialog\">剧情星图</button><button type=\"button\" data-gloss-launch aria-haspopup=\"dialog\">河防星图</button><button type=\"button\" data-archive aria-haspopup=\"dialog\">史料志</button><button type=\"button\" data-verification-open aria-haspopup=\"dialog\" aria-controls=\"verification-dialog\">作品核验</button></nav>\
+             <div class=\"trial-list\" role=\"group\" aria-label=\"独立试演\"><button class=\"trial\" data-act=\"gate-demo\">南门抢险</button><button class=\"trial\" data-act=\"demo\">料船与合龙</button><button class=\"trial\" data-act=\"neighbor-demo\">三县来函</button></div>\
+           </div></details>\
+         </div>\
          <p class=\"home-save-note\" id=\"home-save-note\" role=\"status\"></p>",
     ));
     set_text("home-save-note", note);

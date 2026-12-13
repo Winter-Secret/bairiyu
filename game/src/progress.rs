@@ -9,7 +9,13 @@ const FIRST_BALANCE: &str = "bairiyu-run-5";
 const FIRST_LIVELIHOOD: &str = "bairiyu-run-6";
 const MIDSEASON: &str = "bairiyu-run-7";
 const CLINIC_PRESSURE: &str = "bairiyu-run-8";
-const VERSION: &str = "bairiyu-run-9";
+const CIVIC_PRESSURE: &str = "bairiyu-run-9";
+const RIVER_RELIEF: &str = "bairiyu-run-10";
+const LIVELIHOOD_BALANCE: &str = "bairiyu-run-11";
+const LABOR_PETITIONS: &str = "bairiyu-run-12";
+const SEPARATE_COUNTY_AID: &str = "bairiyu-run-13";
+const SCENARIO_PORRIDGE: &str = "bairiyu-run-14";
+const VERSION: &str = "bairiyu-run-15";
 
 pub enum Entry {
     Hour,
@@ -29,17 +35,30 @@ pub struct Journal {
     pub midseason_relief: bool,
     pub clinic_pressure: bool,
     pub civic_pressure: bool,
+    pub river_relief_balance: bool,
+    pub livelihood_balance: bool,
+    pub labor_petitions: bool,
+    pub separate_county_aid: bool,
+    pub scenario_porridge: bool,
+    pub precise_story_records: bool,
     pub entries: Vec<Entry>,
 }
 
 impl Journal {
     pub fn new(seed: u32) -> Self {
-        Self { seed, day: 1, time: 0, signature: 0, historical_neighbors: true, progressive_desk: true, field_first: true, revised_balance: true, livelihood_watch: true, midseason_relief: true, clinic_pressure: true, civic_pressure: true, entries: Vec::new() }
+        Self { seed, day: 1, time: 0, signature: 0, historical_neighbors: true, progressive_desk: true, field_first: true, revised_balance: true, livelihood_watch: true, midseason_relief: true, clinic_pressure: true, civic_pressure: true, river_relief_balance: true, livelihood_balance: true, labor_petitions: true, separate_county_aid: true, scenario_porridge: true, precise_story_records: true, entries: Vec::new() }
     }
 
     pub fn encode(&self) -> String {
         use std::fmt::Write;
-        let version = if self.civic_pressure { VERSION }
+        let version = if self.labor_petitions && self.separate_county_aid {
+                if self.precise_story_records && self.scenario_porridge { VERSION }
+                else if self.scenario_porridge { SCENARIO_PORRIDGE } else { SEPARATE_COUNTY_AID }
+            }
+            else if self.labor_petitions { LABOR_PETITIONS }
+            else if self.livelihood_balance { LIVELIHOOD_BALANCE }
+            else if self.river_relief_balance { RIVER_RELIEF }
+            else if self.civic_pressure { CIVIC_PRESSURE }
             else if self.clinic_pressure { CLINIC_PRESSURE }
             else if self.midseason_relief { MIDSEASON }
             else if self.livelihood_watch { FIRST_LIVELIHOOD }
@@ -63,7 +82,7 @@ impl Journal {
         let mut header = lines.next()?.split('\t');
         let version = header.next()?;
         let (historical_neighbors, progressive_desk, field_first, revised_balance, livelihood_watch, midseason_relief, clinic_pressure) = match version {
-            VERSION | CLINIC_PRESSURE => (true, true, true, true, true, true, true),
+            VERSION | SCENARIO_PORRIDGE | SEPARATE_COUNTY_AID | LABOR_PETITIONS | LIVELIHOOD_BALANCE | RIVER_RELIEF | CIVIC_PRESSURE | CLINIC_PRESSURE => (true, true, true, true, true, true, true),
             MIDSEASON => (true, true, true, true, true, true, false),
             FIRST_LIVELIHOOD => (true, true, true, true, true, false, false),
             FIRST_BALANCE => (true, true, true, true, false, false, false),
@@ -80,6 +99,7 @@ impl Journal {
         let start = crate::watch::START_HOUR;
         if header.next().is_some() || !(start..=crate::game::DAYS * 24).contains(&time)
             || !(1..=crate::game::DAYS).contains(&day) { return None; }
+        let labor_petitions = matches!(version, VERSION | SCENARIO_PORRIDGE | SEPARATE_COUNTY_AID | LABOR_PETITIONS);
         let mut entries = Vec::new();
         let mut elapsed = start;
         for line in lines {
@@ -93,11 +113,12 @@ impl Journal {
                 let index = fields.next()?.parse().ok()?;
                 if !recordable(name) || !valid_input(name, id, index) || fields.next().is_some()
                     || (name == "desk-unfold" && !progressive_desk)
-                    || (matches!(name, "strategy-open" | "strategy-close") && !field_first) { return None; }
+                    || (matches!(name, "strategy-open" | "strategy-close") && !field_first)
+                    || (name == "labor-reply" && !labor_petitions) { return None; }
                 entries.push(Entry::Action { name: name.into(), id: id.into(), index });
             }
         }
-        (elapsed == time).then_some(Self { seed, day, time, signature, historical_neighbors, progressive_desk, field_first, revised_balance, livelihood_watch, midseason_relief, clinic_pressure, civic_pressure: version == VERSION, entries })
+        (elapsed == time).then_some(Self { seed, day, time, signature, historical_neighbors, progressive_desk, field_first, revised_balance, livelihood_watch, midseason_relief, clinic_pressure, civic_pressure: matches!(version, VERSION | SCENARIO_PORRIDGE | SEPARATE_COUNTY_AID | LABOR_PETITIONS | LIVELIHOOD_BALANCE | RIVER_RELIEF | CIVIC_PRESSURE), river_relief_balance: matches!(version, VERSION | SCENARIO_PORRIDGE | SEPARATE_COUNTY_AID | LABOR_PETITIONS | LIVELIHOOD_BALANCE | RIVER_RELIEF), livelihood_balance: matches!(version, VERSION | SCENARIO_PORRIDGE | SEPARATE_COUNTY_AID | LABOR_PETITIONS | LIVELIHOOD_BALANCE), labor_petitions, separate_county_aid: matches!(version, VERSION | SCENARIO_PORRIDGE | SEPARATE_COUNTY_AID), scenario_porridge: matches!(version, VERSION | SCENARIO_PORRIDGE), precise_story_records: version == VERSION, entries })
     }
 }
 
@@ -108,7 +129,7 @@ pub fn recordable(action: &str) -> bool {
         | "gate-prep" | "gate-place" | "gate-end" | "mouth-work" | "scene" | "order-draft" | "guide-order" | "guide-personal"
         | "field-dike" | "council" | "neighbors" | "nb-init" | "nb-full" | "nb-half" | "nb-argue" | "nb-admit"
         | "nb-refuse" | "nb-close" | "lead-go" | "council-close" | "accord-sign" | "favor"
-        | "order-stamp" | "order-cancel" | "opt" | "dlgnext" | "dlgskip" | "tutopen" | "tutnext" | "tutdone")
+        | "labor-reply" | "order-stamp" | "order-cancel" | "opt" | "dlgnext" | "dlgskip" | "tutopen" | "tutnext" | "tutdone")
 }
 
 fn valid_input(name: &str, id: &str, index: usize) -> bool {
@@ -117,6 +138,7 @@ fn valid_input(name: &str, id: &str, index: usize) -> bool {
         "scene" | "guide-order" | "guide-personal" | "gate-place" | "nb-init" | "nb-full" | "nb-half" | "nb-argue" | "nb-admit" | "nb-refuse" => index < 3,
         "field-dike" => index < 4,
         "council" => index < 5,
+        "labor-reply" => id.is_empty() && index < 2,
         "desk-unfold" => index == 0 && matches!(id, "river" | "supplies" | "market" | "neighbors" | "full"),
         "strategy-open" | "strategy-close" => id.is_empty() && index == 0,
         _ => true,
@@ -132,6 +154,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn labor_reply_has_a_new_rules_version_and_a_replay_entry() {
+        let mut journal = Journal::new(1841);
+        journal.time = crate::watch::START_HOUR;
+        journal.entries.push(Entry::Action { name: "labor-reply".into(), id: String::new(), index: 0 });
+        let raw = journal.encode();
+        assert!(Journal::decode(&raw).unwrap().separate_county_aid);
+        let v12 = raw.replacen(VERSION, LABOR_PETITIONS, 1);
+        let prior = Journal::decode(&v12).unwrap();
+        assert!(prior.labor_petitions && !prior.separate_county_aid);
+        assert_eq!(prior.encode(), v12);
+        assert!(Journal::decode(&raw.replacen(VERSION, LIVELIHOOD_BALANCE, 1)).is_none());
+        journal.entries.clear();
+        journal.labor_petitions = false;
+        let old = Journal::decode(&journal.encode()).unwrap();
+        assert!(old.livelihood_balance && !old.labor_petitions);
+    }
+
+    #[test]
     fn writes_and_validates_the_version_and_timeline() {
         let mut journal = Journal::new(1841);
         journal.time = 7;
@@ -140,10 +180,27 @@ mod tests {
         journal.entries.push(Entry::Hour);
         let raw = journal.encode();
         let current = Journal::decode(&raw).unwrap();
+        assert!(current.scenario_porridge && current.precise_story_records);
+        let v14 = raw.replacen(VERSION, SCENARIO_PORRIDGE, 1);
+        let previous = Journal::decode(&v14).unwrap();
+        assert!(previous.scenario_porridge && !previous.precise_story_records);
+        assert_eq!(previous.encode(), v14);
+        let v13 = raw.replacen(VERSION, SEPARATE_COUNTY_AID, 1);
+        let old_kitchens = Journal::decode(&v13).unwrap();
+        assert!(old_kitchens.separate_county_aid && !old_kitchens.scenario_porridge);
+        assert_eq!(old_kitchens.encode(), v13);
         assert!(current.progressive_desk && current.field_first);
         assert!(current.livelihood_watch);
         assert!(current.midseason_relief);
-        assert!(current.clinic_pressure && current.civic_pressure);
+        assert!(current.clinic_pressure && current.civic_pressure && current.river_relief_balance && current.livelihood_balance);
+        let v10 = raw.replace(VERSION, RIVER_RELIEF);
+        let loaded = Journal::decode(&v10).unwrap();
+        assert!(loaded.civic_pressure && loaded.river_relief_balance && !loaded.livelihood_balance);
+        assert_eq!(loaded.encode(), v10);
+        let v9 = raw.replace(VERSION, CIVIC_PRESSURE);
+        let loaded = Journal::decode(&v9).unwrap();
+        assert!(loaded.civic_pressure && !loaded.river_relief_balance);
+        assert_eq!(loaded.encode(), v9);
         let previous = raw.replace(VERSION, CLINIC_PRESSURE);
         let loaded = Journal::decode(&previous).unwrap();
         assert!(loaded.clinic_pressure && !loaded.civic_pressure);

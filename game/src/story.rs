@@ -8,6 +8,9 @@ use crate::watch::{Lane, Watch, Work};
 mod content;
 pub use content::CASES;
 
+#[path = "story_threads.rs"]
+pub mod threads;
+
 pub const PLACES: [&str; 3] = ["堤上", "衙内", "市井"];
 
 #[derive(Clone, Copy)]
@@ -15,13 +18,18 @@ pub enum Effect {
     Verify,
     Brace(usize, f64),
     Route,
-    Relief(f64, f64),
+    LandRoute,
+    Shelter(f64, f64),
+    Serve(f64, f64),
+    // 第一项只供旧存档按开局规则重演。
+    Support(f64, f64),
     Grain(f64),
     Price(f64),
     Crew(f64),
     Care(f64),
     Trust(&'static str, f64),
     Register,
+    Archive,
     Pay,
 }
 
@@ -84,6 +92,8 @@ pub struct Story {
     pub surveyed: bool,
     pub route: bool,
     pub registered: bool,
+    pub separate_county_aid: bool,
+    south_gate: Option<(u32, bool, bool)>,
     crew_arrears: bool,
     crew_withheld: bool,
     boat_arrears: bool,
@@ -94,7 +104,7 @@ impl Default for Story {
         Self {
             status: [Status::Dormant; 34], examined: [false; 34], selected: None,
             last_notice: 0, surveyed: false, route: false, registered: false,
-            crew_arrears: false, crew_withheld: false, boat_arrears: false,
+            separate_county_aid: true, south_gate: None, crew_arrears: false, crew_withheld: false, boat_arrears: false,
         }
     }
 }
@@ -106,7 +116,12 @@ impl Story {
 
     #[cfg(feature = "campaign-playtest")]
     pub fn open_review(&mut self, case: &Case, due: u32) {
+        self.open_case(case, due);
+    }
+
+    fn open_case(&mut self, case: &Case, due: u32) {
         self.status[case.id - 1] = Status::Open { due };
+        if case.id == 24 { self.crew_arrears = true; }
     }
 
     pub fn inspect(&mut self, case: &Case) {
@@ -124,10 +139,36 @@ impl Story {
         if self.crew_withheld { city.apply(&Delta { labor: -12.0, ..Delta::ZERO }); }
     }
 
-    fn done(&self, id: usize) -> bool {
-        let Some(case) = find(id) else { return false; };
-        matches!(self.state(case), Status::Done(_))
+    pub fn record_gate(&mut self, saved: u32, bricks: bool, flooded: bool) {
+        self.south_gate = Some((saved, bricks, flooded));
     }
+
+    pub fn gate_flooded(&self) -> bool {
+        self.south_gate.is_some_and(|(_, _, flooded)| flooded)
+    }
+
+    pub fn gate_summary(&self) -> Option<String> {
+        let (saved, bricks, flooded) = self.south_gate?;
+        let door = match (bricks, flooded) {
+            (true, false) => "门洞及时堵住",
+            (true, true) => "门洞后来堵住，低巷已经进水",
+            (false, _) => "南门结报时门洞仍未堵上",
+        };
+        Some(format!("南门结报记柳树埠 {saved}/{} 人已上高处，{door}。", crate::gate::PEOPLE))
+    }
+
+    pub fn missed(&self, id: usize) -> bool {
+        find(id).is_some_and(|case| self.state(case) == Status::Missed)
+    }
+
+    pub fn completed_choice(&self, id: usize) -> Option<usize> {
+        match self.state(find(id)?) {
+            Status::Done(index) => Some(index),
+            _ => None,
+        }
+    }
+
+    fn done(&self, id: usize) -> bool { self.completed_choice(id).is_some() }
 
     fn ready(&self, case: &Case, city: &City) -> bool {
         if city.day < case.start || city.day > case.end || self.state(case) != Status::Dormant {
@@ -188,8 +229,7 @@ impl Story {
             .min_by_key(|case| (case.end, case.start, case.id)) {
             let end_of_window = case.end * 24;
             let due = (time + self.window(case)).min(end_of_window);
-            self.status[case.id - 1] = Status::Open { due };
-            if case.id == 24 { self.crew_arrears = true; }
+            self.open_case(case, due);
             self.last_notice = city.day;
             notes.push(Msg::new(Kind::Info, format!("{}来报 · {}：{}", PLACES[case.place as usize], case.actor, case.notice)));
         }
@@ -226,9 +266,16 @@ impl Story {
         order.hours + travel + trace
     }
 
+    /// 只给尚有旧欠的账付款。已经清过的账，这次只点验封存。
+    pub fn pay_already_settled(&self, case: &Case, order: &Order) -> bool {
+        matches!(order.effect, Effect::Pay)
+            && ((case.id == 21 && !self.boat_arrears) || (case.id == 30 && !self.crew_arrears))
+    }
+
+    pub fn has_unpaid_boatmen(&self) -> bool { self.boat_arrears }
+
     pub fn silver(&self, case: &Case, order: &Order) -> u32 {
-        if matches!(order.effect, Effect::Pay) && ((case.id == 21 && !self.boat_arrears)
-            || (case.id == 30 && !self.crew_arrears)) { 0 } else { order.silver }
+        if self.pay_already_settled(case, order) { 0 } else { order.silver }
     }
 
     pub fn start(&mut self, case: &Case, index: usize, city: &mut City, watch: &mut Watch) -> Result<Msg, &'static str> {
@@ -260,9 +307,11 @@ impl Story {
             return Msg::new(Kind::Info, "回执已收过一份。");
         }
         let order = case.options[index];
+        let had_held_workers = self.crew_withheld;
         // 子正前的到位工班退回当日可派名册，跨日则由常规点卯刷新名册。
         if same_day { city.apply(&Delta { labor: f64::from(order.crew), ..Delta::ZERO }); }
         self.status[id - 1] = Status::Done(index);
+        let already_settled = self.pay_already_settled(case, &order);
         match order.effect {
             Effect::Verify => {
                 if id == 1 { self.surveyed = true; }
@@ -277,8 +326,13 @@ impl Story {
                 city.sync();
             }
             Effect::Route => self.route = true,
-            Effect::Relief(count, calm) => {
+            Effect::LandRoute if !city.precise_story_records => self.route = true,
+            Effect::Shelter(count, calm) => {
                 city.sheltered += count;
+                city.apply(&Delta { morale: calm, ..Delta::ZERO });
+            }
+            Effect::Serve(count, calm) | Effect::Support(count, calm) => {
+                if !self.separate_county_aid { city.sheltered += count; }
                 city.apply(&Delta { morale: calm, ..Delta::ZERO });
             }
             Effect::Grain(grain) => city.apply(&Delta { grain, ..Delta::ZERO }),
@@ -287,6 +341,8 @@ impl Story {
             Effect::Care(care) => city.apply(&Delta { plague: -care, ..Delta::ZERO }),
             Effect::Trust(faction, trust) => city.shift_fac(faction, trust),
             Effect::Register => self.registered = true,
+            Effect::Archive if !city.precise_story_records => self.registered = true,
+            Effect::LandRoute | Effect::Archive => {},
             Effect::Pay => {
                 if id == 21 { self.boat_arrears = false; }
                 if id == 24 || id == 30 {
@@ -305,10 +361,26 @@ impl Story {
         if id == 3 && index < 2 { city.south_gate_sealed = true; }
         if (id, index) == (13, 1) { city.record_porridge(); }
         if id == 19 && index == 1 { self.boat_arrears = true; }
-        if id == 21 && !matches!(order.effect, Effect::Pay) && self.boat_arrears {
-            return Msg::new(Kind::Info, format!("{}　船脚旧欠仍在账上。", order.receipt));
+        let receipt = if already_settled && case.id == 21 {
+            "船脚簿没有待兑旧欠。本次只核船牌，许三娘留下了急舟牌。"
+        } else if already_settled && case.id == 30 {
+            "县案工钱册没有待兑旧欠。本次只核收条和原批文，确认后并封入档。"
+        } else {
+            order.receipt
+        };
+        let mut note = if let Effect::Serve(count, _) = order.effect {
+            if self.separate_county_aid {
+                format!("{receipt} 本次接济约 {} 人份，记在发放项。", crate::game::fmt_n(count))
+            } else { receipt.into() }
+        } else { receipt.into() };
+        if had_held_workers && !self.crew_withheld {
+            note.push_str(" 因欠工钱离班的 12 人重新列入可调班。");
         }
-        Msg::new(Kind::Good, order.receipt)
+        if id == 21 && !matches!(order.effect, Effect::Pay) && self.boat_arrears {
+            note.push_str(" 船脚旧欠仍在账上，许三娘得另找肯接班的船。");
+            return Msg::new(Kind::Info, note);
+        }
+        Msg::new(Kind::Good, note)
     }
 
     pub fn handover(&self, day: u32) -> String {
@@ -329,6 +401,13 @@ impl Story {
                 if pending.is_empty() { "" } else { " · 仍待接手：" }, pending);
         }
         html.push_str("</dl>");
+        let notes = threads::handover(self);
+        if !notes.is_empty() {
+            use std::fmt::Write;
+            html.push_str("<h3>这局留下的路、册与欠账</h3><ul>");
+            for text in notes { let _ = write!(html, "<li>{text}</li>"); }
+            html.push_str("</ul>");
+        }
         if let Some(case) = find(32) {
             if let Status::Done(index) = self.state(case) {
                 use std::fmt::Write;
@@ -388,6 +467,51 @@ mod tests {
     }
 
     #[test]
+    fn each_completed_case_can_advance_its_followups_window() {
+        for (before, after, day) in [
+            (5, 6, 52), (7, 8, 22), (7, 11, 39), (12, 13, 21), (13, 14, 27),
+            (16, 18, 65), (17, 18, 65), (19, 20, 44), (19, 21, 53), (20, 21, 53),
+            (20, 23, 64), (24, 25, 45), (24, 30, 84), (27, 28, 79),
+        ] {
+            let mut story = Story::default();
+            let mut city = City::new(1841);
+            city.day = day;
+            if after == 11 { city.price = 0.71; }
+            let next = find(after).unwrap();
+            assert!(!story.ready(next, &city), "案 {after} 本应等待");
+            story.status[before - 1] = Status::Working(0);
+            assert!(!story.ready(next, &city), "案 {before} 尚未结差");
+            story.status[before - 1] = Status::Done(0);
+            assert!(story.ready(next, &city), "案 {before} 应让案 {after} 入选");
+        }
+    }
+
+    #[test]
+    fn actual_return_routes_and_residences_are_required_for_time_savings() {
+        for current in [false, true] {
+            let mut city = City::new(1841);
+            city.precise_story_records = current;
+            let mut story = Story::default();
+            let boat = find(21).unwrap();
+            let visit = find(17).unwrap();
+            for (id, index) in [(20, 2), (31, 0), (33, 0), (33, 2),
+                (22, 1), (28, 0), (30, 1), (32, 0), (34, 1)] {
+                story.status[id - 1] = Status::Working(index);
+                story.finish(id, index, &mut city, false);
+                if current { assert!(!story.route && !story.registered, "案 {id} 不该登记航路或实住地"); }
+            }
+            assert_eq!(story.duration(boat, &boat.options[1]), if current { 5 } else { 4 });
+            assert_eq!(story.duration(visit, &visit.options[0]), if current { 3 } else { 2 });
+            for (id, index) in [(4, 0), (12, 0)] {
+                story.status[id - 1] = Status::Working(index);
+                story.finish(id, index, &mut city, false);
+            }
+            assert_eq!(story.duration(boat, &boat.options[1]), 4);
+            assert_eq!(story.duration(visit, &visit.options[0]), 2);
+        }
+    }
+
+    #[test]
     fn shared_boat_and_inspection_are_enforced() {
         let (mut story, mut city, mut watch) = (Story::default(), City::new(1841), Watch::new());
         let course = open(&mut story, 4, watch.time);
@@ -442,6 +566,42 @@ mod tests {
     }
 
     #[test]
+    fn meal_receipts_and_shelter_counts_follow_the_version() {
+        for separate in [true, false] {
+            let (mut story, mut city, mut watch) = (Story::default(), City::new(1841), Watch::new());
+            story.separate_county_aid = separate;
+            let kitchen = open(&mut story, 12, watch.time);
+            story.start(kitchen, 1, &mut city, &mut watch).unwrap();
+            while !watch.jobs.is_empty() {
+                for job in watch.tick() {
+                    let Work::CountyCase(id, index) = job.work else { continue };
+                    let note = story.finish(id, index, &mut city, true);
+                    assert_eq!(note.text.contains("43 人份"), separate);
+                }
+            }
+            assert_eq!(city.sheltered, if separate { 0.0 } else { 43.0 });
+            assert!(threads::case_context(13, &story).unwrap().contains("分了两处锅"));
+            assert_eq!(story.duration(find(17).unwrap(), &find(17).unwrap().options[0]), 3);
+        }
+    }
+
+    #[test]
+    fn linked_scenes_use_only_completed_work_and_actual_gate_results() {
+        let (mut story, mut city, mut watch) = (Story::default(), City::new(1841), Watch::new());
+        assert!(threads::case_context(3, &story).is_none());
+        story.record_gate(8, true, true);
+        assert!(threads::case_context(3, &story).unwrap().contains("8/18"));
+        assert!(threads::event_context("refugees", &city, &story).unwrap().contains("低巷已经进水"));
+        let kitchen = open(&mut story, 12, watch.time);
+        story.inspect(kitchen);
+        story.start(kitchen, 0, &mut city, &mut watch).unwrap();
+        assert!(threads::case_context(13, &story).is_none());
+        finish_one(&mut story, &mut city, &mut watch);
+        assert!(threads::case_context(13, &story).unwrap().contains("对过坡下旧票"));
+        assert!(threads::case_context(17, &story).unwrap().contains("少问一小时"));
+    }
+
+    #[test]
     fn ignored_relief_falls_through_to_resident_action() {
         let (mut story, mut city, mut watch) = (Story::default(), City::new(1841), Watch::new());
         city.day = 21;
@@ -449,7 +609,7 @@ mod tests {
         let morale = city.morale;
         watch.time += 24;
         let notes = story.tick(&mut city, watch.time);
-        assert!(notes.iter().any(|note| note.text.contains("旧票持有人仍有漏接")));
+        assert!(notes.iter().any(|note| note.text.contains(kitchen.missed)));
         assert!(story.state(kitchen) == Status::Missed);
         assert!(city.morale < morale);
         assert!(story.start(kitchen, 0, &mut city, &mut watch).is_err());

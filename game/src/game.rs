@@ -6,6 +6,17 @@ pub const SEC_NAMES: [&str; 4] = ["西堤", "北堤", "东堤", "南堤"];
 
 /// 堤高上限。再往上，新土压不住旧土。
 const RELIEF_INTERVAL: u32 = 12;
+const FACTION_DRIFT: f64 = 0.007;
+const TILT_GAP: f64 = 24.0;
+const TILT_TRUST_LOSS: f64 = 0.08;
+const FIRST_COALITION_NIGHT: u32 = 12;
+const GRIEVANCE_WINDOW: u32 = 8;
+const DRAFT_FARMER_LIMIT: f64 = 52.0;
+const DRAFT_CREW_LIMIT: f64 = 58.0;
+
+fn tilt_morale_loss(spread: f64) -> f64 {
+    if spread >= TILT_GAP { (0.06 + (spread - TILT_GAP) * 0.010).min(0.32) } else { 0.0 }
+}
 pub const SHELTER_HEALTH_WARNING: f64 = 12.0;
 pub const MARKET_WATCH_STOCK: f64 = 5.0;
 pub const MARKET_EMPTY_STOCK: f64 = 0.75;
@@ -54,9 +65,20 @@ pub struct Ultimatum {
     pub due: u32,
 }
 
+pub const FIELD_LEAVE_CREW: f64 = 12.0;
+pub const LABOR_PETITION_MIN_CREW: f64 = 26.0;
+pub const LABOR_PETITION_TRUST: f64 = 6.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaborReply {
+    ReturnToFields,
+    KeepCrews,
+}
+
 #[derive(Clone)]
 pub struct Polity {
     pub ultimatum: Option<Ultimatum>,
+    pub labor_reply: Option<LaborReply>,
     pub next_check: u32,
     /// 罢市到哪一日：商税锐减，米价上抬。
     pub market_closed: u32,
@@ -167,13 +189,37 @@ impl Rng {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BankRisk {
+    Low,
+    Medium,
+    High,
+    Open,
+}
+
+impl BankRisk {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Low => "低",
+            Self::Medium => "中",
+            Self::High => "高",
+            Self::Open => "口门未合",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct City {
     revised_balance: bool,
+    pub river_relief_balance: bool,
+    pub livelihood_balance: bool,
+    pub labor_petitions: bool,
     pub livelihood_watch: bool,
     pub midseason_relief: bool,
     pub clinic_pressure_enabled: bool,
     pub civic_pressure: bool,
+    pub scenario_porridge: bool,
+    pub precise_story_records: bool,
     pub market_stock: f64,
     pub market_shortage_nights: u32,
     market_rise_reported: bool,
@@ -182,6 +228,8 @@ pub struct City {
     pub clinic_new: u32,
     pub clinic_seen: u32,
     pub clinic_last: String,
+    pub plague_last: String,
+    pub dike_wear_last: Option<[f64; 4]>,
     pub clinic_overload_nights: u32,
     clinic_overload_reported: bool,
     queues_orderly_until: u32,
@@ -234,7 +282,6 @@ pub struct City {
     pub admission_closed_until: u32,
     pub south_gate_sealed: bool,
     pub broke_east: bool,
-    pub drafted_all: bool,
     /// 朝誉：御史考成、朝廷观感。可换粮换银，也会要你的官。
     pub court: f64,
     /// 下次御史巡河之日。
@@ -269,7 +316,6 @@ pub struct City {
     pub last_inspect: u32,
     pub last_conscript: u32,
     pub last_porridge: u32,
-    pub last_levy: u32,
     pub sold_count: u32,
     pub draft_count: u32,
     pub levy_count: u32,
@@ -296,10 +342,15 @@ impl City {
     pub fn with_balance(seed: u32, revised_balance: bool) -> City {
         let mut c = City {
             revised_balance,
+            river_relief_balance: revised_balance,
+            livelihood_balance: revised_balance,
+            labor_petitions: revised_balance,
             livelihood_watch: revised_balance,
             midseason_relief: revised_balance,
             clinic_pressure_enabled: revised_balance,
             civic_pressure: revised_balance,
+            scenario_porridge: revised_balance,
+            precise_story_records: revised_balance,
             market_stock: 10.0,
             market_shortage_nights: 0,
             market_rise_reported: false,
@@ -308,6 +359,8 @@ impl City {
             clinic_new: 0,
             clinic_seen: 0,
             clinic_last: String::new(),
+            plague_last: String::new(),
+            dike_wear_last: None,
             clinic_overload_nights: 0,
             clinic_overload_reported: false,
             queues_orderly_until: 0,
@@ -365,7 +418,6 @@ impl City {
             admission_closed_until: 0,
             south_gate_sealed: false,
             broke_east: false,
-            drafted_all: false,
             court: 58.0,
             audit_day: 20,
             margin_warn: 0,
@@ -381,6 +433,7 @@ impl City {
             neighbors: crate::neighbors::Neighbors::new(),
             polity: Polity {
                 ultimatum: None,
+                labor_reply: None,
                 next_check: 10,
                 market_closed: 0,
                 work_slow: 0,
@@ -392,7 +445,6 @@ impl City {
             last_inspect: 0,
             last_conscript: 0,
             last_porridge: 0,
-            last_levy: 0,
             sold_count: 0,
             draft_count: 0,
             levy_count: 0,
@@ -459,6 +511,14 @@ impl City {
             if self.factions[i].value < self.factions[low].value { low = i; }
         }
         (top, low, self.factions[top].value - self.factions[low].value)
+    }
+
+    pub fn projected_tilt(&self) -> (usize, usize, f64, f64, f64) {
+        let (top, low, spread) = self.power_rank();
+        let night_spread = spread * (1.0 - FACTION_DRIFT);
+        let loss = tilt_morale_loss(night_spread);
+        let trust_loss = if loss > 0.0 { TILT_TRUST_LOSS } else { 0.0 };
+        (top, low, night_spread, loss, trust_loss)
     }
 
     /// 眼下真正会生事的一对：强的一方压着弱的一方，且这一对还没演过。
@@ -704,8 +764,21 @@ impl City {
         None
     }
 
+    pub fn reserve_capacity(&self) -> f64 {
+        if self.livelihood_balance { 1800.0 } else { 600.0 }
+    }
+
+    pub fn plague_market_threshold(&self) -> f64 {
+        if self.livelihood_balance { 55.0 } else { 60.0 }
+    }
+
     pub fn daily_grain_need(&self) -> f64 {
         self.pop * 0.0064
+    }
+
+    pub fn indemnity_buys_rice(&self) -> bool {
+        self.price < 0.65 && self.flood <= 0.0
+            && (!self.precise_story_records || !self.midseason_relief || self.market_stock > MARKET_EMPTY_STOCK)
     }
 
     pub fn open_admissions(&mut self) {
@@ -750,12 +823,7 @@ impl City {
         else { self.forecast.get((day - self.day - 1) as usize).copied().unwrap_or_else(|| rain_curve(day)) }
     }
 
-    pub fn market_turnover(&self, day: u32, flooded: bool) -> f64 {
-        let (base, _, hauling) = self.market_supply_terms(day, flooded);
-        base + hauling
-    }
-
-    fn market_supply_terms(&self, day: u32, flooded: bool) -> (f64, &'static str, f64) {
+    pub(crate) fn market_supply_terms(&self, day: u32, flooded: bool) -> (f64, &'static str, f64) {
         if day < 17 { return (0.0, "尚未起算逐夜到货", 0.0); }
         if day < self.polity.market_closed { return (-2.1, "粮行罢市", 0.0); }
         if flooded { return (-1.8, "街市积水", 0.0); }
@@ -782,10 +850,14 @@ impl City {
         self.market_price_modifiers(price, day)
     }
 
-    pub fn market_hardship(price: f64, stock: f64) -> f64 {
+    pub fn market_hardship(&self, price: f64, stock: f64) -> f64 {
         let unaffordable = ((price - 0.46) / 0.24).max(0.0);
         let scarcity = ((3.0 - stock) / 3.0).max(0.0);
-        (unaffordable + 0.55 * scarcity).min(1.0)
+        let base = (unaffordable + 0.55 * scarcity).min(1.0);
+        let extreme_price = if self.livelihood_balance {
+            0.25 * ((price - 0.70) / 0.20).clamp(0.0, 1.0)
+        } else { 0.0 };
+        base + extreme_price
     }
 
     pub fn merchant_delivery(stock: f64, price: f64) -> (f64, f64) {
@@ -798,10 +870,8 @@ impl City {
         nights >= 3 && price >= 0.51 && !fed
     }
 
-    fn market_price_modifiers(&self, mut price: f64, day: u32) -> f64 {
-        if day < self.polity.market_closed { price = (price * 1.012).min(1.4); }
-        if self.drafted_all { price = (price * 1.002).min(1.4); }
-        price
+    fn market_price_modifiers(&self, price: f64, day: u32) -> f64 {
+        if day < self.polity.market_closed { (price * 1.012).min(1.4) } else { price }
     }
 
     fn settle_market_supply(&mut self, need: f64, notices: &mut Vec<Msg>) {
@@ -852,7 +922,7 @@ impl City {
     pub fn clinic_conditions(&self, flooded: bool, short_rations: bool) -> Vec<&'static str> {
         let mut reasons = Vec::new();
         if self.clinic_weather_load(self.day) > 0 { reasons.push("连雨使棚地湿冷"); }
-        if self.civic_pressure && Self::market_hardship(self.price, self.market_stock) >= 0.65
+        if self.civic_pressure && self.market_hardship(self.price, self.market_stock) >= 0.65
             && !self.porridge_relief_active() { reasons.push("买不起米的病家增多"); }
         if flooded { reasons.push("街巷积水"); }
         if self.shelter_is_crowded() { reasons.push("高地安置超过全城人口的 5%"); }
@@ -908,26 +978,33 @@ impl City {
         else { (0.18 + f64::from(waiting.saturating_sub(CLINIC_OVERLOAD_COUNT)) * 0.009).min(0.75) }
     }
 
-    pub fn plague_night_change(&self, day: u32, flooded: bool, starving: bool, orderly: bool) -> f64 {
-        let mut change = 0.16 - 0.45;
-        if self.fac("流民") < 28.0 { change += 0.35; }
-        else if self.fac("流民") > 60.0 { change -= 0.20; }
-        if flooded { change += 1.1; }
-        if starving { change += 0.8; }
-        if self.opened_city && !self.inner_only { change += 0.30; }
+    fn plague_night_terms(&self, day: u32, flooded: bool, starving: bool, orderly: bool)
+        -> [(&'static str, f64); 8]
+    {
+        let refuge = self.fac("流民");
         let crowded = self.shelter_is_crowded();
-        if crowded { change += 0.25; }
-        if self.livelihood_watch && day >= 24 && (crowded || flooded) && !orderly {
-            change += if flooded { 0.65 } else { 0.40 };
-        }
-        if self.inner_only { change += 0.45; }
-        change
+        [
+            ("平常出入与自缓", 0.16 - 0.45),
+            ("棚户配合", if refuge < 28.0 { 0.35 } else if refuge > 60.0 { -0.20 } else { 0.0 }),
+            ("街巷积水", if flooded { 1.1 } else { 0.0 }),
+            ("当夜口粮不足", if starving { 0.8 } else { 0.0 }),
+            ("开门接纳灾户", if self.opened_city && !self.inner_only { 0.30 } else { 0.0 }),
+            ("高地安置拥挤", if crowded { 0.25 } else { 0.0 }),
+            ("积水或拥挤且未分棚", if self.livelihood_watch && day >= 24 && (crowded || flooded) && !orderly {
+                if flooded { 0.65 } else { 0.40 }
+            } else { 0.0 }),
+            ("退守内城", if self.inner_only { 0.45 } else { 0.0 }),
+        ]
+    }
+
+    pub fn plague_night_change(&self, day: u32, flooded: bool, starving: bool, orderly: bool) -> f64 {
+        self.plague_night_terms(day, flooded, starving, orderly).iter().map(|&(_, change)| change).sum()
     }
 
     fn settle_clinic(&mut self, flooded: bool, short_rations: bool, notices: &mut Vec<Msg>) {
         let orderly = self.day < self.queues_orderly_until;
         let staple_stress = self.civic_pressure && !self.porridge_relief_active()
-            && Self::market_hardship(self.price, self.market_stock) >= 0.65;
+            && self.market_hardship(self.price, self.market_stock) >= 0.65;
         let previous = self.clinic_waiting;
         let (preventable, other) = self.clinic_inputs(self.day, self.plague, flooded, short_rations, staple_stress);
         self.clinic_new = Self::clinic_intake_total(&preventable, &other, orderly);
@@ -983,7 +1060,8 @@ impl City {
         let calm = self.standdown > 0;
         let water = self.water;
         // 堤身：逐段浸泡、损耗，隐患暗长。
-        for i in 0..4 {
+        let mut wear = [0.0; 4];
+        for (i, actual) in wear.iter_mut().enumerate() {
             let s = &mut self.sections[i];
             s.wet = (s.wet + rain * 7.0 - 4.0).clamp(0.0, 100.0);
             // 久浸的土自己会塌：水越高、浸得越透，堤身每天都在变薄。
@@ -991,7 +1069,9 @@ impl City {
             if old_dike {
                 decay *= 0.88;
             }
+            let old_height = s.dike;
             s.dike = (s.dike - decay).max(0.6);
+            *actual = old_height - s.dike;
             if s.hazard > 0.0 {
                 let mut grow = if water > s.dike - 0.8 {
                     0.016 + s.wet * 0.00035
@@ -1017,6 +1097,7 @@ impl City {
                 s.hazard = fresh.min(1.0);
             }
         }
+        self.dike_wear_last = Some(wear);
         if blessed {
             m.push(Msg::new(
                 Kind::Good,
@@ -1084,9 +1165,12 @@ impl City {
 
         // 疫气
         let streets_flooded = self.flood > 0.0;
-        let plague = self.plague_night_change(self.day, streets_flooded, starving, self.day < self.queues_orderly_until);
+        let prior_plague = self.plague;
+        let terms = self.plague_night_terms(self.day, streets_flooded, starving, self.day < self.queues_orderly_until);
+        let changed = prior_plague + terms.iter().map(|&(_, change)| change).sum::<f64>();
         if streets_flooded { self.flood -= 1.0; }
-        self.plague = (self.plague + plague).clamp(0.0, 100.0);
+        self.plague = changed.clamp(0.0, 100.0);
+        let after_exposure = self.plague;
         if self.midseason_relief {
             self.settle_clinic(streets_flooded, starving, &mut m);
         } else if self.livelihood_watch {
@@ -1098,23 +1182,31 @@ impl City {
                 self.shelter_warning_active = false;
             }
         }
+        let mut reasons = terms.iter().filter(|&&(_, change)| change != 0.0)
+            .map(|&(cause, change)| format!("{cause} {change:+.2}")).collect::<Vec<_>>();
+        let bounded = after_exposure - changed;
+        if bounded.abs() > 1e-9 { reasons.push(format!("指数边界修正 {bounded:+.2}")); }
+        let delay = self.plague - after_exposure;
+        if delay > 0.0 { reasons.push(format!("候诊积压 {delay:+.2}")); }
+        self.plague_last = format!("第 {} 日夜结，疫势 {:.2} → {:.2}（{:+.2}）。{}。",
+            self.day, prior_plague, self.plague, self.plague - prior_plague, reasons.join("、"));
+
 
         // 民心
         let drift = (50.0 - self.morale) * 0.02;
         // 民情五方：离心者拖累全局。
         for f in self.factions.iter_mut() {
-            f.value = (f.value + (50.0 - f.value) * 0.007).clamp(0.0, 100.0);
+            f.value = (f.value + (50.0 - f.value) * FACTION_DRIFT).clamp(0.0, 100.0);
         }
         // 一强一弱不是两条并排的数字：强弱悬殊，街面上的人心会被两边一起撕。
         let (top, lowi, spread) = self.power_rank();
-        let mut tilt = 0.0;
-        if spread >= 24.0 {
-            tilt = (0.06 + (spread - 24.0) * 0.010).min(0.32);
-            self.factions[lowi].value = (self.factions[lowi].value - 0.08).max(0.0);
+        let tilt = tilt_morale_loss(spread);
+        if tilt > 0.0 {
+            self.factions[lowi].value = (self.factions[lowi].value - TILT_TRUST_LOSS).max(0.0);
             if self.day % 7 == 0 {
                 m.push(Msg::new(Kind::Warn, format!(
-                    "{}势盛，{}受压。两边都在等县里表态，街上的话越传越难听，人心被一点点磨掉。",
-                    self.factions[top].name, self.factions[lowi].name
+                    "{}势盛，{}受压。今夜结算时两方相差 {:.1} 点，势倾项扣民心 {:.2} 点、弱方信任 {:.2} 点。",
+                    self.factions[top].name, self.factions[lowi].name, spread, tilt, TILT_TRUST_LOSS
                 )).bulletin(Bulletin::Papers, "五方势倾"));
             }
         }
@@ -1141,7 +1233,7 @@ impl City {
 
         // 米价与疫气不只是栏上的数字：贵则伤民，疫久则伤市。
         if self.civic_pressure {
-            let hardship = Self::market_hardship(self.price, self.market_stock);
+            let hardship = self.market_hardship(self.price, self.market_stock);
             if hardship > 0.0 {
                 let household_cost = hardship * if self.porridge_relief_active() { 0.35 } else { 1.0 };
                 self.morale = (self.morale - 1.45 * household_cost).max(0.0);
@@ -1163,11 +1255,16 @@ impl City {
             self.shift_fac("商贾", -0.15);
             self.shift_fac("农户", 0.15);
         }
-        if self.plague > 60.0 {
+        if self.plague > self.plague_market_threshold() {
             self.morale = (self.morale - 0.8).clamp(0.0, 100.0);
             self.shift_fac("商贾", -0.4);
             if self.day % 3 == 0 {
-                m.push(Msg::new(Kind::Bad, "疫气不散，铺面关了一半，连卖药的人都少了。").bulletin(Bulletin::Health, "疫势及市"));
+                let note = if self.livelihood_balance {
+                    "疫势已过 55。疫气不散，出门做买卖的人少了。今夜另减民心 0.8、商贾信任 0.4。先派差施药，再看哪里积水、哪里棚户还挤。"
+                } else {
+                    "疫气不散，铺面关了一半，连卖药的人都少了。"
+                };
+                m.push(Msg::new(Kind::Bad, note).bulletin(Bulletin::Health, "疫势及市"));
             }
         }
 
@@ -1297,7 +1394,7 @@ impl City {
         debug_assert!(self.ending.is_none() && self.day < DAYS);
         self.day += 1;
         self.begin_day();
-        self.labor = (self.labor - withheld - occupied + extra).max(0.0);
+        self.labor = (self.labor - withheld - occupied - self.field_leave_on(self.day) + extra).max(0.0);
     }
 
     #[cfg(test)]
@@ -1308,11 +1405,54 @@ impl City {
         notes
     }
 
+    pub fn labor_petition(&self) -> Option<Ultimatum> {
+        self.polity.ultimatum.filter(|u| self.labor_petitions && u.kind == 1)
+    }
+
+    pub fn field_leave_on(&self, day: u32) -> f64 {
+        if self.polity.labor_reply == Some(LaborReply::ReturnToFields)
+            && self.labor_petition().is_some_and(|u| day <= u.due)
+        {
+            FIELD_LEAVE_CREW
+        } else {
+            0.0
+        }
+    }
+
+    pub fn answer_labor_petition(&mut self, reply: LaborReply) -> Result<Msg, &'static str> {
+        let Some(terms) = self.labor_petition() else { return Err("眼下没有劳役联呈。"); };
+        if self.polity.labor_reply.is_some() { return Err("这份联呈已经回批。"); }
+        let note = match reply {
+            LaborReply::ReturnToFields => {
+                if self.labor < FIELD_LEAVE_CREW { return Err("眼下可调人手不足十二人。"); }
+                self.labor -= FIELD_LEAVE_CREW;
+                // 公开回批，不记作私下向一方示好。
+                self.factions[terms.a].value = (self.factions[terms.a].value + LABOR_PETITION_TRUST).min(100.0);
+                format!("王里正领十二人回田。到第 {} 日夜结前，点役仍给这班人留假。老杜重新排班，请县里到期还留足二十六名可调夫役。", terms.due)
+            }
+            LaborReply::KeepCrews => {
+                self.shift_fac("农户", -LABOR_PETITION_TRUST);
+                "老杜照原册留班。王里正把缺人耕作的几户记了下来，只肯等到期再核。县里须停征满三日，并留足二十六名可调夫役。".into()
+            }
+        };
+        self.polity.labor_reply = Some(reply);
+        Ok(Msg::new(Kind::Info, note).bulletin(Bulletin::Papers, "劳役联呈回批"))
+    }
+
     pub fn ultimatum_progress(&self) -> Option<String> {
         let u = self.polity.ultimatum?;
         let progress = match u.kind {
             0 => format!("市价 {:.2} 两／石（须至少 0.38）。{}",
                 self.price, if self.last_granary >= u.formed { "联呈以来已平粜，须留够停卖的三日。" } else { "联呈以来未平粜。" }),
+            1 if self.labor_petitions => {
+                let reply = match self.polity.labor_reply {
+                    Some(LaborReply::ReturnToFields) => "已批十二人回田，休至本次联呈夜结。".to_owned(),
+                    Some(LaborReply::KeepCrews) => "已批保留原堤班。".to_owned(),
+                    None => "点役册待回批。".to_owned(),
+                };
+                let stopped = self.day.saturating_sub(self.last_conscript).min(3);
+                format!("{reply} 停征已满 {stopped}／3 日。可调夫役 {:.0} 人，到期须至少 {LABOR_PETITION_MIN_CREW:.0} 人。", self.labor)
+            }
             1 => format!("可调夫役 {:.0} 人（到期须至少 26 人）。{}",
                 self.labor, if self.last_conscript >= u.formed { "联呈以来已点役，须留够停征的三日。" } else { "联呈以来未点役。" }),
             _ if self.last_porridge >= u.formed || self.last_granary >= u.formed =>
@@ -1331,6 +1471,7 @@ impl City {
         };
         let demand = match u.kind {
             0 => "三日内不再平粜，市价不低于三钱八分",
+            1 if self.labor_petitions => "回批点役册，停征满三日，夜结前留足二十六名可调夫役",
             1 => "三日内不再征夫，堤上留足二十六人",
             _ => "两日内平粜或开粥",
         };
@@ -1342,15 +1483,82 @@ impl City {
             && (self.flood > 0.0 || self.sheltered > self.pop * 0.05)
     }
 
+    pub fn next_coalition_night(&self) -> u32 {
+        self.day.max(self.first_coalition_night())
+    }
+
+    pub fn labor_grievances_on(&self, day: u32) -> bool {
+        self.recent_grievance(1, day) && self.recent_grievance(4, day)
+    }
+
+    fn first_coalition_night(&self) -> u32 {
+        FIRST_COALITION_NIGHT.max(self.polity.next_check).max(self.polity.last_coalition + 10)
+    }
+
+    fn recent_grievance(&self, side: usize, day: u32) -> bool {
+        self.grievance_day[side] > 0 && day.saturating_sub(self.grievance_day[side]) <= GRIEVANCE_WINDOW
+    }
+
+    fn recent_conscription(&self, day: u32) -> bool {
+        self.labor_petitions && self.last_conscript > 0
+            && day.saturating_sub(self.last_conscript) <= GRIEVANCE_WINDOW
+    }
+
+    fn conscription_conditions(&self, day: u32) -> (bool, bool, bool) {
+        (self.draft_count >= 2, self.fac("农户") < DRAFT_FARMER_LIMIT,
+            self.fac("河工") < DRAFT_CREW_LIMIT || self.recent_conscription(day))
+    }
+
+    pub fn conscription_outlook(&self) -> String {
+        if let Some(u) = self.polity.ultimatum {
+            return if u.kind == 1 {
+                format!("劳役联呈已到。请在第 {} 日夜结前进五方议事查看条件。", u.due)
+            } else {
+                "眼下已有另一份联呈，须等这份了结及复查期过后，才会另收劳役联呈。".into()
+            };
+        }
+        let night = self.next_coalition_night();
+        if night >= DAYS {
+            return "百日交接前已无下一次可处理的联呈窗口。".into();
+        }
+        let mut note = format!("劳役联呈最早第 {} 天 00:00 收到（第 {night} 天夜结核对）。", night + 1);
+        let (two_drafts, farmers_low, second_condition) = self.conscription_conditions(night);
+        let both_resent = self.labor_grievances_on(night);
+        if let Some((_, _, kind)) = self.coalition_candidate(night) {
+            if kind == 1 {
+                note.push_str("按眼下关系，已具备条件；以届时实算为准。");
+            } else {
+                let who = if kind == 0 { "士绅和商贾" } else { "流民和商贾" };
+                note.push_str(&format!("按眼下关系，{who}的联呈会先排到，劳役联呈要再等。"));
+            }
+        } else {
+            note.push_str("按眼下关系，届时尚差条件。");
+        }
+        if both_resent {
+            note.push_str("农户、河工最近八日都受过损，可由这条路径联呈。");
+            return note;
+        }
+        let farmers = self.fac("农户");
+        let crew = self.fac("河工");
+        let drafts = if two_drafts { "已达两次" } else { "还未到两次" };
+        let farmer_check = if farmers_low { "已低于 52" } else { "还须低于 52" };
+        let crew_check = if self.recent_conscription(night) { "最近一次征夫到核对时仍在八日内".to_string() }
+            else if second_condition { format!("河工信任 {crew:.1}，已低于 58") }
+            else if self.labor_petitions { format!("河工信任 {crew:.1}，还须低于 58，或最近一次征夫在八日内") }
+            else { format!("旧局须河工信任低于 58，眼下 {crew:.1}") };
+        note.push_str(&format!("征夫已办 {} 次（{drafts}）；农户信任 {farmers:.1}（{farmer_check}）；{crew_check}。", self.draft_count));
+        note
+    }
+
     pub fn coalition_candidate(&self, day: u32) -> Option<(usize, usize, u8)> {
-        if self.polity.ultimatum.is_some() || day < self.polity.next_check
-            || day < 12 || day < self.polity.last_coalition + 10 { return None; }
-        let recent = |i: usize| self.grievance_day[i] > 0 && day.saturating_sub(self.grievance_day[i]) <= 8;
+        if self.polity.ultimatum.is_some() || day < self.first_coalition_night() { return None; }
+        let recent = |i| self.recent_grievance(i, day);
+        let (two_drafts, farmers_low, second_condition) = self.conscription_conditions(day);
         if recent(0) && recent(2) { Some((0, 2, 0)) }
-        else if recent(1) && recent(4) { Some((1, 4, 1)) }
+        else if self.labor_grievances_on(day) { Some((1, 4, 1)) }
         else if recent(3) && recent(2) { Some((3, 2, 2)) }
         else if self.sold_count + self.levy_count >= 3 && self.fac("士绅") < 50.0 && self.fac("商贾") < 55.0 { Some((0, 2, 0)) }
-        else if self.draft_count >= 2 && self.fac("农户") < 52.0 && self.fac("河工") < 58.0 { Some((1, 4, 1)) }
+        else if two_drafts && farmers_low && second_condition { Some((1, 4, 1)) }
         else if (self.price >= 0.72 && self.fac("流民") < 45.0) || (self.shelters_underfed() && self.fac("流民") < 52.0) { Some((3, 2, 2)) }
         else { None }
     }
@@ -1376,13 +1584,15 @@ impl City {
                     "{an}得了县里的私下许诺，先退了。{bn}看明白这一层，拂袖而去：『原来只拿我们当筹码。』同盟散了，这笔账另记。"
                 )).bulletin(Bulletin::Papers, "同盟散去"));
                 self.polity.ultimatum = None;
+                self.polity.labor_reply = None;
                 self.polity.next_check = day + 8;
                 self.polity.last_coalition = day;
                 resolved = true;
             } else if day >= u.due {
                 let met = match u.kind {
                     0 => self.price >= 0.38 && day.saturating_sub(self.last_granary) > 2,
-                    1 => day.saturating_sub(self.last_conscript) > 2 && self.labor >= 26.0,
+                    1 => day.saturating_sub(self.last_conscript) >= 3 && self.labor >= LABOR_PETITION_MIN_CREW
+                        && (!self.labor_petitions || self.polity.labor_reply.is_some()),
                     _ => (self.price <= 0.62 && !self.shelters_underfed())
                         || self.last_porridge >= u.formed || self.last_granary >= u.formed,
                 };
@@ -1394,6 +1604,10 @@ impl City {
                     self.shift_fac("流民", 3.0);
                     m.push(Msg::new(Kind::Good, match u.kind {
                         0 => "三日过去，粮行重开了半扇门。沈敬之与钱掌柜各自回话，米价同盟没有再提。",
+                        1 if self.polity.labor_reply == Some(LaborReply::ReturnToFields) =>
+                            "回田的一班人赶上了农事，堤上也留够了人。王里正和老杜一道把点役册销了。",
+                        1 if self.polity.labor_reply == Some(LaborReply::KeepCrews) =>
+                            "堤上按原册留足了人，县里三日未再抽丁。王里正销了这一份联呈，册上仍记着那些误过农时的人家。",
                         1 => "堤上留足了人，村里也没再被点役。王里正把老人领回去，老杜照旧带班。",
                         _ => "粥棚的火没断，粮行门口的人散了。周三说：『这回棚里确实有饭开了。』",
                     }).bulletin(Bulletin::Papers, "同盟如期待复"));
@@ -1411,8 +1625,17 @@ impl City {
                             self.polity.work_slow = day + 3;
                             self.shift_fac("农户", -5.0);
                             self.shift_fac("河工", -5.0);
-                            m.push(Msg::new(Kind::Bad,
-                                "天一亮，堤上只到了三成人。王里正把点役册留在县门口，老杜蹲在堤脚抽烟：『人可以来，活干不动。』往后三日加筑、浚河都出工不出力。").bulletin(Bulletin::River, "堤工抗役"));
+                            let note = if self.labor_petitions {
+                                let mut unmet = Vec::new();
+                                if self.polity.labor_reply.is_none() { unmet.push("点役册未回批"); }
+                                if day.saturating_sub(self.last_conscript) < 3 { unmet.push("未停征满三日"); }
+                                if self.labor < LABOR_PETITION_MIN_CREW { unmet.push("可调夫役不足二十六人"); }
+                                format!("夜结查册：{}。天一亮，老杜说：『人可以来，活干不动。』到第 {} 日点役前，加筑、浚河和开渠的成效都会打折。",
+                                    unmet.join("、"), self.polity.work_slow)
+                            } else {
+                                "天一亮，堤上只到了三成人。王里正把点役册留在县门口，老杜蹲在堤脚抽烟：『人可以来，活干不动。』往后三日加筑、浚河都出工不出力。".into()
+                            };
+                            m.push(Msg::new(Kind::Bad, note).bulletin(Bulletin::River, "堤工抗役"));
                         }
                         _ => {
                             let grain_before = self.grain;
@@ -1433,6 +1656,7 @@ impl City {
                     }
                 }
                 self.polity.ultimatum = None;
+                self.polity.labor_reply = None;
                 self.polity.next_check = day + 9;
                 self.polity.last_coalition = day;
                 resolved = true;
@@ -1446,6 +1670,8 @@ impl City {
                 self.polity.next_check = due + 5;
                 let msg = match kind {
                     0 => Msg::new(Kind::Warn, "沈敬之怕佃户卖粮所得不够交租，钱掌柜怕低价卖粮收不回运费。两人一道来请县里三日内停下官仓低价卖米，还要保住来函上的价底；到期照县里实际所办答复。"),
+                    1 if self.labor_petitions => Msg::new(Kind::Warn,
+                        "王里正把各村出役的名册铺在案上。几户人家再等不到人回去，手里的田就要误过农时。老杜指着值守的名字：眼下工班也不能撤空。两人等县里回批，请在五方议事看点役册。"),
                     1 => Msg::new(Kind::Warn, "王里正怕再抽人会耽误农时，老杜怕已值守的人散班，两人到县里讲的是同一拨人怎么分。县里可以暂缓征夫，仍须在期限前把现有守堤人手留够。"),
                     _ => Msg::new(Kind::Warn, if self.shelters_underfed() {
                         "城根下的棚户围住了粮行，钱掌柜的伙计把门板上了。周三挤到阶前：『新来的几棚还在等粮。大人再不开粥，今夜就要出事。』"
@@ -1475,6 +1701,8 @@ impl City {
         notes
     }
 
+    pub const NEAR_CREST_MARGIN: f64 = 0.15;
+
     pub fn bank_breach_risk_today(&self, i: usize) -> f64 {
         let bank = &self.sections[i];
         let pressure = self.pressure(i);
@@ -1483,10 +1711,45 @@ impl City {
         let ratio = pressure / bank.dike.max(0.6);
         if self.revised_balance {
             let head = ((ratio - 0.72) / 0.28).clamp(0.0, 1.0);
-            0.00008 + head * ((bank.wet / 100.0).powi(2) * 0.0025 + bank.hazard.powi(2) * 0.024)
+            let seepage = 0.00008 + head * ((bank.wet / 100.0).powi(2) * 0.0025 + bank.hazard.powi(2) * 0.024);
+            if self.river_relief_balance {
+                // 风险从贴顶带的外缘渐升，在余量为零时接上漫顶规则。
+                let near = (1.0 + excess / Self::NEAR_CREST_MARGIN).clamp(0.0, 1.0);
+                seepage + (0.20 - seepage) * near.powi(4)
+            } else {
+                seepage
+            }
         } else {
             0.0005 + (bank.wet / 100.0).powi(2) * 0.003 + bank.hazard * 0.028 * ratio
         }
+    }
+
+    pub const BANK_WATCH_RISK: f64 = 0.0015;
+
+    pub fn bank_risk(&self, i: usize) -> BankRisk {
+        if self.breach > 0 && self.breach_sec == i && self.mouth < 3 { return BankRisk::Open; }
+        let chance = self.bank_breach_risk_today(i);
+        if chance >= 0.02 { BankRisk::High }
+        else if chance >= Self::BANK_WATCH_RISK { BankRisk::Medium }
+        else { BankRisk::Low }
+    }
+
+    pub fn bank_hazard_grade(&self, i: usize) -> &'static str {
+        let hazard = self.sections[i].hazard;
+        if hazard >= 0.50 { "重" } else if hazard >= 0.15 { "中" } else { "轻" }
+    }
+
+    pub fn bank_head_components(&self, i: usize) -> String {
+        let bank = &self.sections[i];
+        format!("河道水位 {:.2} 丈，河段偏差 {:+.2} 丈，暗患折算 +{:.2} 丈。",
+            self.water, bank.bias, bank.hazard * 0.45)
+    }
+
+    pub fn bank_wear_reading(&self, i: usize) -> String {
+        let wear = self.dike_wear_last.map_or_else(|| "尚无夜结磨损记录。".into(),
+            |parts| format!("昨夜堤顶实际降低 {:.2} 尺。", parts[i] * 10.0));
+        format!("{}本段土质系数 {:.2}。夜结按雨势、浸透及土质计损，缮完故堤可减磨损。",
+            wear, self.sections[i].soil)
     }
 
     fn check_breach(&mut self) -> Option<(Msg, usize)> {
@@ -1506,6 +1769,10 @@ impl City {
         }
         let i = hit?;
         let overtopped = self.pressure(i) > self.sections[i].dike;
+        let risk = self.bank_risk(i).label();
+        let evidence = format!("决口前，{}顶高 {:.2} 丈，折算水势 {:.2} 丈，余量 {:+.1} 尺，浸透 {:.0}／100，暗患{}，险度{}。{}",
+            SEC_NAMES[i], self.sections[i].dike, self.pressure(i), self.bank_clearance(i) * 10.0,
+            self.sections[i].wet, self.bank_hazard_grade(i), risk, self.bank_head_components(i));
         let (mut kill_pct, grain_loss, plague_add, tail) = match i {
             0 => (if self.evacuated { 0.035 } else { 0.090 }, 0.30, 12.0, "西堤先溃，上游之水直灌城西"),
             1 => (if self.evacuated { 0.045 } else { 0.110 }, 0.35, 15.0, "北堤溃决，城北尽成泽国"),
@@ -1537,10 +1804,12 @@ impl City {
         self.breach += 1;
         self.mouth = 0;
         self.breach_sec = i;
-        if i == 2 {
+        let price_effect = if i == 2 {
             self.broke_east = true;
+            let before = self.price;
             self.price = (self.price * 1.10).min(1.4);
-        }
+            format!("东郊粮田被淹，米价约由 {before:.3} 变为 {:.3} 两／石（乘 1.10，最高 1.40）。", self.price)
+        } else { String::new() };
         self.sync();
         self.water = self.water.min(self.sections[i].dike - 0.55).max(0.6);
         let head = if self.breach == 1 {
@@ -1557,7 +1826,7 @@ impl City {
         Some((
             Msg::new(
                 Kind::Big,
-                format!("{}！{}，溺殁{}人，主仓冲损 {} 石，河身夺溜。{strategy_credit}", head, tail, fmt_n(killed), fmt_n(grain_lost)),
+                format!("{}！{}，溺殁{}人，主仓冲损 {} 石，河身夺溜。{strategy_credit}{evidence}{price_effect}", head, tail, fmt_n(killed), fmt_n(grain_lost)),
             ).accounts("决口冲损仓粮", 0.0, -grain_lost, true),
             i,
         ))
@@ -1620,7 +1889,7 @@ impl City {
                 win: false,
                 title: "城空".into(),
                 rank: "下".into(),
-                tale: "水退之后，十室九空。你在空仓前坐了一夜，听见的只有水声。".into(),
+                tale: "县里最后一遍点户，在城的人已不足开汛时的三成半。有人离县投亲，有人没能等到水退。书吏把离城和已查实的死者分开记录。".into(),
             };
         }
         if self.court < 15.0 {
@@ -1629,7 +1898,7 @@ impl City {
                 title: "罢官".into(),
                 rank: "下".into(),
                 tale: format!(
-                    "弹章到了。御史劾你『靡费帑金、纵民乱法、奏报不实』。你交出印信那日，百姓在道旁跪了一片，朝廷的车马没有停。城中尚存{}口，此后与你无干。",
+                    "府衙转来撤任文书，限今日交印。你把未结的河防、赈册和钱粮交给来接手的人。交印时县册还记在城{}口。",
                     fmt_n(self.pop)
                 ),
             };
@@ -1667,9 +1936,6 @@ impl City {
         }
         if self.closed_city {
             echoes.push_str("城门关过三日，此后每逢雨夜，守门卒都不愿往门洞外看。");
-        }
-        if self.drafted_all {
-            echoes.push_str("你曾把全城丁壮赶上堤，田里的秧是妇人插的。");
         }
         if self.broke_east {
             echoes.push_str("东郊的田至今仍是泽国，米价也因此高一成。");
@@ -1944,7 +2210,7 @@ pub const ORDERS: &[OrderDef] = &[
     OrderDef { id: "sacrifice", name: "祭河神", silver: 220.0, grain: 0.0, labor: 0.0, morale: 0.0, fx: "民心 +8；河工守夜两日，隐患少长", fac: &[("农户", 5.0), ("士绅", 3.0), ("河工", 4.0)] },
     OrderDef { id: "report", name: "购塘报", silver: 60.0, grain: 0.0, labor: 0.0, morale: 0.0, fx: "三日雨情较准 · 上游水头早报", fac: &[("商贾", 2.0), ("士绅", 1.0)] },
     OrderDef { id: "relief", name: "报灾请赈", silver: 0.0, grain: 0.0, labor: 0.0, morale: 0.0, fx: "拨粮、拨银，数目按回报时的朝誉核定 · 朝誉 −9", fac: &[("农户", 4.0), ("流民", 3.0), ("士绅", -2.0)] },
-    OrderDef { id: "tribute", name: "输粟助漕", silver: 0.0, grain: 900.0, labor: 0.0, morale: 3.0, fx: "朝誉 +9", fac: &[("士绅", 6.0), ("商贾", 2.0), ("农户", -3.0), ("流民", -4.0)] },
+    OrderDef { id: "tribute", name: "输粟助漕", silver: 0.0, grain: 900.0, labor: 0.0, morale: 3.0, fx: "办结后增加朝誉", fac: &[("士绅", 6.0), ("商贾", 2.0), ("农户", -3.0), ("流民", -4.0)] },
 ];
 
 impl City {
@@ -2008,6 +2274,53 @@ impl City {
         Msg::new(Kind::Good,"最后一层压下去，埽底没再冒泡。老杜蹲了好一会儿，才叫人把空筐收走。")
     }
 
+    fn dike_fresh(&self, bank: usize) -> bool {
+        let built_day = self.sections[bank].built_day;
+        built_day > 0 && self.day.saturating_sub(built_day) <= 2
+    }
+
+    fn dike_raise(&self, bank: usize, base: f64) -> f64 {
+        let height = (1.0 - 0.09 * (self.sections[bank].dike - 4.5)).clamp(0.42, 1.0);
+        let mut gained = base * height;
+        if self.strategy == 3 { gained *= 1.20; }
+        let workers = self.fac("河工");
+        if workers > 62.0 { gained *= 1.12; }
+        if workers < 28.0 { gained *= 0.6; }
+        else if self.civic_pressure && workers < 44.0 { gained *= 0.85; }
+        if self.day < self.polity.work_slow { gained *= 0.55; }
+        if self.dike_fresh(bank) { gained *= 0.60; }
+        gained
+    }
+
+    fn dike_hazard_gain(&self, bank: usize) -> f64 {
+        let workers = self.fac("河工");
+        let mut gain: f64 = if workers < 28.0 || self.day < self.polity.work_slow { 0.12 } else { 0.075 };
+        if workers > 62.0 { gain *= 0.85; }
+        if self.dike_fresh(bank) { gain += 0.08; }
+        if self.strategy == 3 { gain *= 0.5; }
+        gain
+    }
+
+    pub fn river_order_clearance(&self, id: &str, bank: usize) -> f64 {
+        let section = &self.sections[bank];
+        match id {
+            "inspect" => section.hazard * 0.45 * 0.75,
+            "dike" => {
+                let base = if self.revised_balance { 0.44 } else { 0.31 };
+                let raised = self.dike_raise(bank, base).min(self.dike_cap() - section.dike);
+                let next_hazard = (section.hazard + self.dike_hazard_gain(bank) * (1.0 - section.hazard)).min(0.95);
+                raised - (next_hazard - section.hazard) * 0.45
+            }
+            "canal" => self.canal_drop(self.strategy),
+            "dredge" => if self.day < self.polity.work_slow { 0.11 } else { 0.25 },
+            _ => 0.0,
+        }
+    }
+
+    pub fn tribute_court_gain(&self) -> f64 {
+        if self.river_relief_balance { 6.0 } else { 9.0 }
+    }
+
     pub fn buy_cost(&self) -> f64 {
         self.buy_cost_at(self.price)
     }
@@ -2050,7 +2363,7 @@ impl City {
         if self.fac("士绅") > 78.0 { assessment.adjust("士绅把持征收", 0.88); }
         if flooded { assessment.adjust("街市积水", 0.4); }
         if plague > 50.0 { assessment.adjust("疫势波及市面", 0.85); }
-        if self.civic_pressure { assessment.adjust("米贵缺货", 1.0 - 0.24 * Self::market_hardship(price, stock)); }
+        if self.civic_pressure { assessment.adjust("米贵缺货", 1.0 - 0.24 * self.market_hardship(price, stock)); }
         assessment
     }
 
@@ -2173,12 +2486,9 @@ impl City {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn do_order(&mut self, id: &str) -> Result<Msg, &'static str> {
-        self.do_order_at(id, None)
-    }
-
-    pub fn do_order_at(&mut self, id: &str, target: Option<usize>) -> Result<Msg, &'static str> {
-        let ticket = self.issue_order(id, target)?;
+        let ticket = self.issue_order(id, None)?;
         Ok(self.finish_order(ticket))
     }
 
@@ -2214,49 +2524,19 @@ impl City {
         let mut msg = match id {
             "dike" => {
                 let i = target.unwrap_or(0).min(3);
-                let solid = self.strategy == 3;
-                // 堤越高，再往上添土的用处越薄；钱粮却一分不少。
-                let height = (1.0 - 0.09 * (self.sections[i].dike - 4.5)).clamp(0.42, 1.0);
                 let (low, high) = if self.revised_balance { (0.44, 0.58) } else { (0.31, 0.41) };
-                let mut gained = self.rng.range(low, high) * height;
-                if solid {
-                    gained *= 1.20;
-                }
-                // 河工肯卖力，一层土顶一层半。
-                let eager = self.fac("河工") > 62.0;
-                if eager {
-                    gained *= 1.12;
-                }
+                let roll = self.rng.range(low, high);
+                let gained = self.dike_raise(i, roll);
                 let slack = self.fac("河工") < 28.0;
                 let thin_crew = !slack && self.civic_pressure && self.fac("河工") < 44.0;
-                if slack { gained *= 0.6; }
-                else if thin_crew { gained *= 0.85; }
-                let mut slow = false;
-                if self.day < self.polity.work_slow {
-                    gained *= 0.55;
-                    slow = true;
-                }
-                // 新土未实就接着往上压，堤高一点，脚下反而更虚。
-                let fresh = self.sections[i].built_day > 0
-                    && self.day.saturating_sub(self.sections[i].built_day) <= 2;
-                if fresh {
-                    gained *= 0.60;
-                }
+                let slow = self.day < self.polity.work_slow;
+                let fresh = self.dike_fresh(i);
                 let cap = self.dike_cap();
+                let hz_gain = self.dike_hazard_gain(i);
                 let s = &mut self.sections[i];
                 s.dike = (s.dike + gained).min(cap);
                 s.wet = (s.wet - 4.0).max(0.0);
                 // 新土未实：赶筑的堤，脚下反藏着暗患。
-                let mut hz_gain = if slack || slow { 0.12 } else { 0.075 };
-                if eager {
-                    hz_gain *= 0.85;
-                }
-                if fresh {
-                    hz_gain += 0.08;
-                }
-                if solid {
-                    hz_gain *= 0.5;
-                }
                 s.hazard = (s.hazard + hz_gain * (1.0 - s.hazard)).min(0.95);
                 s.built_day = self.day;
                 self.sync();
@@ -2399,7 +2679,6 @@ impl City {
             "levy" => {
                 let (s, g) = self.next_levy_yield();
                 self.levy_count += 1;
-                self.last_levy = self.day;
                 let stingy = self.fac("士绅") < 30.0;
                 self.silver += s;
                 self.grain += g;
@@ -2440,13 +2719,17 @@ impl City {
                 ))
             }
             "tribute" => {
-                self.court = (self.court + 9.0).clamp(0.0, 100.0);
-                Msg::new(Kind::Warn, "九百石漕粮装上北去的船。堤上的民夫看着船走，没有说话。")
+                let counted = self.tribute_court_gain();
+                self.court = (self.court + counted).clamp(0.0, 100.0);
+                Msg::new(Kind::Warn, format!("九百石漕粮装上北去的船。漕务回文记朝誉 +{counted:.0}，以一百点为上限。"))
             }
             _ => Msg::new(Kind::Info, "。" ),
         };
         for (name, d) in o.fac {
             self.shift_fac(name, *d);
+        }
+        if id == "conscript" && self.draft_count >= 2 {
+            msg.text.push_str(&self.conscription_outlook());
         }
         if id == "levy" {
             self.mark("ev_levied", 3);

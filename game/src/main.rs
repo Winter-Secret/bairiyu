@@ -207,15 +207,15 @@ impl App {
             let mut lead = [false; ui::LEAD_LEN];
             for (i, flag) in lead.iter_mut().enumerate() { *flag = self.lead_done(i); }
             ui::lead(&lead, &self.watch, &self.city, &self.desk);
-            ui::render_accounts(&self.city, &self.desk, &self.accounts);
+            ui::render_accounts(&self.city, &self.watch, &self.desk, &self.accords, &self.accounts);
             verification::render_numbers(&self.city);
-            verification::render_mechanisms(&self.city, &self.watch, &self.desk, &self.accounts, &self.accords,
-                self.phase != Phase::Intro, self.gate_ready);
+            let guiding = self.phase == Phase::Plan && self.draft.is_none()
+                && self.council.is_none() && !self.neighbors_open;
+            verification::render_mechanisms(&self.city, &self.watch, &self.desk, &self.accounts, &self.accords, &self.story,
+                self.phase != Phase::Intro, guiding, self.gate_ready);
             if let Some(proof) = &self.proof_trial {
                 proof.render(&self.city, self.phase == Phase::Plan && self.council.is_none() && !self.neighbors_open, self.draft.is_some());
             }
-            let guiding = self.phase == Phase::Plan && self.draft.is_none()
-                && self.council.is_none() && !self.neighbors_open;
             ui::render_risks(&self.city, &self.watch, &self.desk, &self.accords, &self.story, &self.receipts, self.gate_ready,
                 guiding && !self.guides_first_case());
             let can_review = guiding && self.strategy_ready();
@@ -311,16 +311,6 @@ impl App {
         if let Some(button) = ui::el("folio-latest") {
             let _ = button.set_attribute("title", &format!("最新回执 · {title}"));
             let _ = button.set_attribute("data-record", &format!("{index}-{}-{}", receipt.time, receipt.status));
-            if matches!(receipt.status, "来报" | "急报" | "水报") {
-                if let Some(node) = mechanism_links::title_node(title) {
-                    let _ = button.remove_attribute("data-act");
-                    ui::set_mechanism_link(&button, node, title, &receipt.note,
-                        &mechanism_links::time_label(receipt.time, matches!(node, "clinic" | "plague" | "crowd" | "stock" | "rations" | "tax")), "actual");
-                    return;
-                }
-            }
-            let _ = button.remove_attribute("data-mechanism-open");
-            let _ = button.set_attribute("data-act", "folio-latest");
         }
     }
 
@@ -620,7 +610,7 @@ impl App {
                 self.cast_seen.push(who);
             }
         }
-        ui::show_event(ev, &self.city, &self.watch, 0, &self.ev_known);
+        ui::show_event(ev, &self.city, &self.watch, &self.story, 0, &self.ev_known);
     }
 
     fn dispatch(&mut self, id: &str, target: Option<usize>) {
@@ -804,7 +794,7 @@ impl App {
                 Work::Personal(task) | Work::FieldOrder(task) => self.desk.finish(task, &mut self.city, self.watch.time),
                 Work::CountyCase(id, index) => self.story.finish(id, index, &mut self.city, same_day),
             };
-            if !same_day || matches!(job.work, Work::NeighborAid(_) | Work::StoryOrder(_, _, _)) {
+            if job.returns_crew_at(self.watch.time) {
                 self.city.labor += job.work.crew();
             }
             let outcome = msg.kind;
@@ -909,6 +899,9 @@ impl App {
             if let Some(op) = self.gate.as_mut() {
                 let updates = op.tick(&mut self.city, &mut self.watch);
                 let gate_receipt = op.finished.then(|| folio::gate_receipt(op, self.watch.time));
+                if op.finished && !op.trial {
+                    self.story.record_gate(op.saved, op.bricks, op.door_flooded);
+                }
                 if !updates.is_empty() {
                     self.running = false;
                     news = true;
@@ -947,6 +940,7 @@ impl App {
             let before_night = folio::Snapshot::take(&self.city);
             let (settlement, withheld) = self.city.settle_day();
             let mut night_effects = before_night.night_changes(&self.city);
+            night_effects.push(("疫势变化缘由", self.city.plague_last.clone()));
             for note in settlement { self.say(note); }
             let last_night = self.city.day >= game::DAYS;
             let next_day = self.city.day + 1;
@@ -977,6 +971,7 @@ impl App {
                 night_effects.push(("新一日可调夫役", format!("{:.0} 人", self.city.labor)));
                 for (name, people) in [
                     ("病家与村里留人少到", withheld), ("跨夜仍在当差", occupied), ("欠工钱扣班", withheld_pay),
+                    ("联呈放人回田", self.city.field_leave_on(self.city.day)),
                 ] {
                     if people >= 0.5 { night_effects.push((name, format!("{people:.0} 人"))); }
                 }
@@ -1094,7 +1089,11 @@ impl App {
         } else if grain < need * 10.0 && !seen(&self.tips, "grain") {
             Some(("grain", "师爷：仓粮只够十日了。可在市井籴粮，或劝分富户；粮一尽，就要出饿殍。"))
         } else if court <= 42.0 && !seen(&self.tips, "court") {
-            Some(("court", "师爷：朝誉已低于四十五，眼下递不了请赈奏疏。可看邻县回文，或用九百石输粟助漕，办成可加九点。日后请赈到账时会扣九点。朝誉低于十五就会罢官。"))
+            Some(("court", if self.city.river_relief_balance {
+                "师爷：朝誉未到四十五，眼下递不了请赈奏疏。可先查邻县回文。输粟要交九百石，办成回六点声望；请赈拨下银粮后会扣九点，来回办一趟也补不齐。朝誉低于十五就会罢官。"
+            } else {
+                "师爷：朝誉未到四十五，眼下递不了请赈奏疏。可查邻县回文，或输粟九百石，办成加九点。请赈到账会扣九点。朝誉低于十五就会罢官。"
+            }))
         } else if day >= 20 && self.city.court_last == 0 && !seen(&self.tips, "session") {
             Some(("session", "师爷：今日是五方堂议之期。府库只够顾一边，今日偏向谁，另一边都记着。"))
         } else if self.city.neighbors.pending() > 0 && !seen(&self.tips, "neighbor") {
@@ -1196,6 +1195,12 @@ fn resume_campaign(app: &Rc<RefCell<App>>) {
         app.city.midseason_relief = journal.midseason_relief;
         app.city.clinic_pressure_enabled = journal.clinic_pressure;
         app.city.civic_pressure = journal.civic_pressure;
+        app.city.river_relief_balance = journal.river_relief_balance;
+        app.city.livelihood_balance = journal.livelihood_balance;
+        app.city.labor_petitions = journal.labor_petitions;
+        app.city.scenario_porridge = journal.scenario_porridge;
+        app.city.precise_story_records = journal.precise_story_records;
+        app.story.separate_county_aid = journal.separate_county_aid;
     }
     for entry in &journal.entries {
         match entry {
@@ -1228,8 +1233,8 @@ fn resume_campaign(app: &Rc<RefCell<App>>) {
     match app.phase {
         Phase::Event => {
             if let Some(event) = app.pending {
-                ui::show_event(event, &app.city, &app.watch, 0, &app.ev_known);
-                if app.ev_step > 0 { ui::show_event(event, &app.city, &app.watch, app.ev_step, &app.ev_known); }
+                ui::show_event(event, &app.city, &app.watch, &app.story, 0, &app.ev_known);
+                if app.ev_step > 0 { ui::show_event(event, &app.city, &app.watch, &app.story, app.ev_step, &app.ev_known); }
             }
         }
         Phase::Gate => ui::show_gate(true),
@@ -1640,6 +1645,24 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
             }
             a.dirty = true;
         }
+        "labor-reply" => {
+            if a.phase != Phase::Plan || !a.council.is_some_and(|side|
+                a.city.labor_petition().is_some_and(|u| u.a == side || u.b == side)) { return; }
+            let reply = match i {
+                0 => game::LaborReply::ReturnToFields,
+                1 => game::LaborReply::KeepCrews,
+                _ => return,
+            };
+            let before = folio::Snapshot::take(&a.city);
+            match a.city.answer_labor_petition(reply) {
+                Ok(note) => {
+                    let changes = before.changes(&a.city);
+                    a.say_with_changes(note, changes);
+                }
+                Err(why) => a.say(Msg::new(Kind::Warn, why)),
+            }
+            a.dirty = true;
+        }
         "council-close" => {
             a.council = None;
             a.dirty = true;
@@ -1696,7 +1719,7 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
             a.phase = Phase::Event;
             a.ev_step = 0;
             a.ev_at = now;
-            ui::show_event(&events::STRATEGY_BRIEFING, &a.city, &a.watch, 0, &[]);
+            ui::show_event(&events::STRATEGY_BRIEFING, &a.city, &a.watch, &a.story, 0, &[]);
             a.dirty = true;
         }
         "strategy-close" => {
@@ -1751,7 +1774,7 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
                     // 旧存档的 index 0 保留原来的对白游标。
                     let shown = if i == 1 { events::spoken_step(&beats, a.ev_step) } else { a.ev_step };
                     a.ev_step = (shown + 1).min(total);
-                    ui::show_event(ev, &a.city, &a.watch, a.ev_step, &a.ev_known);
+                    ui::show_event(ev, &a.city, &a.watch, &a.story, a.ev_step, &a.ev_known);
                     a.dirty = true;
                 }
             }
@@ -1765,7 +1788,7 @@ fn handle_action(app: &Rc<RefCell<App>>, act: &str, id: &str, i: usize, now: f64
                     }
                 }
                 a.ev_step = events::beats(ev.id, &a.ev_known).len();
-                ui::show_event(ev, &a.city, &a.watch, a.ev_step, &a.ev_known);
+                ui::show_event(ev, &a.city, &a.watch, &a.story, a.ev_step, &a.ev_known);
                 a.dirty = true;
             }
         }
@@ -1954,7 +1977,9 @@ fn main() {
                     let pop = web_sys::window()
                         .and_then(|w| w.document())
                         .is_some_and(|d| {
-                            d.get_element_by_id("cast-pop")
+                            let glossary_open = d.get_element_by_id("glossary")
+                                .is_some_and(|dialog| dialog.has_attribute("open"));
+                            !glossary_open && d.get_element_by_id("cast-pop")
                                 .is_some_and(|p| !p.class_list().contains("hidden"))
                         });
                     if pop {

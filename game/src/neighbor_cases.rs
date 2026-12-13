@@ -61,7 +61,7 @@ const CASES: [Case; 6] = [
             choice!("运料并与封丘合班巡防", Boat, 7, [45, 0, 10, 1],
                 "祥符北堤隐患减轻 · 朝誉 +2", "北岸收下工料。交回的界口图标出祥符这边的渗点，守堤人逐处填了险脚。"),
             choice!("留船，报河厅统筹", Office, 4, [28, 0, 2, 0],
-                "交河厅协调，保留船、料和大部分人手 · 朝誉 +1", "河厅收到本岸实勘，另从北岸调料。封丘守险人先按原班轮守。"),
+                "交河厅协调，保留船、料和大部分人手 · 朝誉 +1", "河厅收到祥符的查勘图，可以据此另筹工料。封丘先用原班巡守，祥符北堤尚未压护。"),
         ],
     },
     Case { title: "北堤夜饭", notice: "封丘回函附上夜班名单。这班人已答应守到接班，给他们送饭的路却被水切断，夜班没人接替就要撤。",
@@ -89,7 +89,7 @@ const CASES: [Case; 6] = [
         evidence: &["R061", "N85"], atlas: "county-west", days: 3,
         choices: [
             choice!("付工食，邀长铲夫共开水沟", Dike, 10, [145, 260, 12, 0],
-                "城中积水 −1.4，西堤浸透减轻 · 朝誉 +2", "中牟长铲夫带本地河工挖通较低的一口，压在西南的积水有了去路。"),
+                "城中积水 −1.4，西堤浸透减轻 · 朝誉 +2", "中牟的长铲工班带本县河工挖通了西南的排水口。积水回落，西堤也少受些浸泡。"),
             choice!("先开一段泄水小沟", Dike, 5, [68, 90, 6, 0],
                 "城中积水 −0.5，少占河工五小时 · 朝誉 +1", "两县先打通低洼的一段。西南能放一股积水，大段还须另议工期。"),
         ],
@@ -135,6 +135,14 @@ pub fn trigger(city: &City, county: usize, day: u32, proactive: bool) -> Option<
 }
 
 pub fn mark_heard(city: &mut City, kind: AskKind) { city.neighbors.heard |= flag(kind); }
+
+/// 封丘已全应过会防，北堤夜饭续函还没寄到：可提前在封丘来函处提醒。
+pub fn followup_owed(city: &City, county: usize) -> bool {
+    city.neighbors.list[county].cooperated
+        && county == 1
+        && city.neighbors.list[county].ask.is_none()
+        && city.neighbors.heard & flag(AskKind::Grain) == 0
+}
 
 pub fn finish(city: &mut City, aid: Aid, option: &Choice) -> Msg {
     use AskKind::*;

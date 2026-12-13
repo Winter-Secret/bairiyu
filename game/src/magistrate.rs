@@ -3,7 +3,6 @@
 use crate::game::{City, Delta, Kind, Msg, SEC_NAMES};
 
 const RESERVE_LOAD: f64 = 300.0;
-const RESERVE_LIMIT: f64 = 600.0;
 const RELIEF_GRAIN: f64 = 220.0;
 
 #[derive(Clone, Copy)]
@@ -189,7 +188,7 @@ impl Desk {
             Task::Brace(i) if !needs_brace(city, i) => return Some("暂未见须抢护的险脚"),
             Task::CountGrain if self.counted == city.day => return Some("今日已点过仓"),
             Task::StoreGrain if self.counted != city.day => return Some("先清点仓粮"),
-            Task::StoreGrain if self.reserve >= RESERVE_LIMIT => return Some("高仓存满"),
+            Task::StoreGrain if self.reserve >= city.reserve_capacity() => return Some("高仓存满"),
             Task::StoreGrain if city.grain - RESERVE_LOAD < city.daily_grain_need() =>
                 return Some("得留够今夜的口粮"),
             Task::OpenReserve if self.reserve <= 0.0 => return Some("高仓还没存粮"),
@@ -231,7 +230,7 @@ impl Desk {
                 let level = if headroom < 0.0 { format!("水势已高过此段堤顶 {:.2} 丈", -headroom) }
                     else { format!("离堤顶约 {:.2} 丈", headroom) };
                 (if needs_brace(city, i) { Kind::Warn } else { Kind::Info },
-                    format!("{}：{}。{}。", SEC_NAMES[i], sign, level))
+                    format!("{}：{}。{}。勘验当时暗患等级：{}。", SEC_NAMES[i], sign, level, city.bank_hazard_grade(i)))
             }
             Task::Brace(i) => {
                 self.braced[i] = city.day;
@@ -252,7 +251,10 @@ impl Desk {
             }
             Task::StoreGrain => {
                 self.reserve += RESERVE_LOAD;
-                (Kind::Good, "三百石入了高仓。低处主仓受淹时，这笔单独留存。".into())
+                (Kind::Good, if city.livelihood_balance {
+                    format!("三百石入了高仓，已存 {:.0}／{:.0} 石。主仓受淹时，高仓粮单独留存。",
+                        self.reserve, city.reserve_capacity())
+                } else { "三百石入了高仓。低处主仓受淹时，这笔单独留存。".into() })
             }
             Task::OpenReserve => {
                 let grain = std::mem::take(&mut self.reserve);

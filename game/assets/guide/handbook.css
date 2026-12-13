@@ -262,3 +262,19 @@
   .verification-source-list li { flex-wrap: wrap; gap: 4px; }
   .handbook-links [data-verification-open] { margin-inline-start: 0; }
 }
+
+#handbook-campaign .campaign-story { margin-block: .6rem .9rem; }
+.campaign-story-lines {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .55rem;
+  padding: 0 .85rem;
+  margin: .8rem 0;
+}
+.campaign-story-lines > div {
+  padding: .55rem .7rem;
+  border-inline-start: 2px solid #92774b;
+  background: #efe3c6;
+}
+.campaign-story-lines dt { font-weight: 650; margin-bottom: .2rem; }
+.campaign-story-lines dd { margin: 0; font: .86rem/1.55 var(--sans); }

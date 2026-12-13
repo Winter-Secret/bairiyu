@@ -9,7 +9,7 @@ const svgNamespace = 'http://www.w3.org/2000/svg';
 
 const catalog = 'https://www.loc.gov/item/gm71002474/';
 const sheet = 'https://commons.wikimedia.org/wiki/File:Liu_sheng_Huang_He_sao_ba_he_dao_quan_tu._LOC_gm71002474-3.jpg';
-const documentSources = [
+export const documentSources = [
   ['《六省黄河埽坝河道全图》馆藏著录', catalog],
   ['第三幅高清原图与公版说明', sheet],
   ['庄宏忠等《清代志桩及黄河“水报”制度运作初探》', 'https://qsyj.ruc.edu.cn/CN/Y2012/V0/I1/87'],

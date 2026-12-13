@@ -29,6 +29,7 @@ let currentTopic;
 let currentOpen;
 let activeChapter = chapters[0];
 let leadTrigger;
+let mechanismReturn;
 let handbookPage = 'intro';
 
 function readProgress() {
@@ -125,6 +126,7 @@ function openLead(trigger) {
   if (trigger && !dialog.contains(trigger)) leadTrigger = trigger;
   if (dialog.open) dialog.close();
   renderLead();
+  leadDialog.returnValue = "";
   leadDialog.showModal();
   showHandbookPage(handbookPage);
   leadDialog.querySelector('[data-handbook-page][aria-pressed="true"]').focus({ preventScroll: true });
@@ -132,8 +134,25 @@ function openLead(trigger) {
 
 export function openMechanismPage(trigger) {
   handbookPage = 'mechanisms';
-  if (leadDialog.open) showHandbookPage(handbookPage);
-  else openLead(trigger);
+  if (leadDialog.open) {
+    showHandbookPage(handbookPage);
+    return;
+  }
+  const positions = [];
+  for (let node = trigger.parentElement; node; node = node.parentElement) {
+    if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth)
+      positions.push([node, node.scrollLeft, node.scrollTop]);
+  }
+  const reading = trigger.dataset.mechanismOpen;
+  const local = trigger.closest("#stats");
+  const row = trigger.closest("[data-alert]");
+  mechanismReturn = {
+    positions,
+    selector: trigger.id ? "#" + CSS.escape(trigger.id) :
+      row ? `#campaign-risk-list [data-alert="${CSS.escape(row.dataset.alert)}"] [data-mechanism-open]` :
+      local && reading ? `#stats [data-mechanism-open="${CSS.escape(reading)}"]` : "",
+  };
+  openLead(trigger);
 }
 
 function visible(element) {
@@ -233,7 +252,9 @@ function showTopic(newIndex) {
   topicSelect.value = topic.key;
   title.textContent = topic.name;
   position.textContent = topic.position;
-  copy.textContent = topic.copy;
+  const currentRules = find('#handbook-mechanisms').dataset.readings?.includes('livelihood-balance\tfalse') !== true;
+  const versionCopy = currentRules ? topic.currentRule : topic.previousRule;
+  copy.textContent = [topic.copy, versionCopy].filter(Boolean).join(' ');
   availability.hidden = !fallback;
   availability.textContent = home ? '入城后可在这里圈出实际位置；已开的试玩入口可先进去练。' : topic.unavailable || (leaveGuide ? '东堤第一案结束后，这处入口会展开。'
     : visible(fallbackTarget) ? '已圈出入口。打开它，先看当前条件和下一步能办什么。'
@@ -331,7 +352,15 @@ verificationDialog.addEventListener('click', event => {
   if (section) document.getElementById(section.dataset.verificationSection).scrollIntoView({ block: 'start' });
 });
 leadDialog.addEventListener('close', () => {
-  if (!dialog.open) leadTrigger?.focus({ preventScroll: true });
+  const returning = mechanismReturn;
+  mechanismReturn = undefined;
+  if (dialog.open || leadDialog.returnValue === "dispatch") return;
+  for (const [node, left, top] of returning?.positions || []) {
+    if (node.isConnected && (node.scrollLeft !== left || node.scrollTop !== top))
+      node.scrollTo({left, top, behavior: "instant"});
+  }
+  const target = visible(leadTrigger) ? leadTrigger : returning?.selector ? find(returning.selector) : null;
+  target?.focus({ preventScroll: true });
 });
 find('#interface-tour-close').addEventListener('click', () => dialog.close());
 topicSelect.addEventListener('change', () => showTopic(topics.findIndex(topic => topic.key === topicSelect.value)));

@@ -732,9 +732,18 @@
   font-size: 16px;
   letter-spacing: .08em;
 }
-.home-trials { margin-top: 14px; max-width: max-content; color: #e8d4ab; }
-.home-trials summary { width: max-content; cursor: pointer; font: 13px var(--sans); padding: 5px 3px; }
-.trial-list { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 4px; }
+.home-secondary { display: flex; flex-wrap: wrap; align-items: start; gap: 5px 17px; margin-top: 9px; }
+.home-extras { min-width: 0; max-width: 100%; }
+#veil.home-veil .home-secondary > button, .home-extras > summary {
+  width: max-content; max-width: 100%; min-height: 35px; padding: 8px 0;
+  border: 0; border-radius: 0; background: transparent; color: #e8d4ab; margin: 0;
+  font: 14px/1.35 var(--sans); cursor: pointer; text-shadow: 0 1px 8px #101912;
+}
+#veil.home-veil .home-secondary > button:hover, .home-extras > summary:hover { color: #fff0be; }
+.home-extras[open] { flex-basis: 100%; }
+.home-extras-body { width: fit-content; max-width: 100%; margin: 3px 0 0; padding: 4px 11px 9px;
+  border: 1px solid #a693685f; border-radius: 3px; background: #202b23f5; }
+.trial-list { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 7px; border-top: 1px solid #a6936850; }
 #veil.home-veil .trial-list button {
   padding: 6px 9px;
   margin: 0;
@@ -746,7 +755,7 @@
   font: 13px var(--sans);
 }
 #veil.home-veil .trial-list button:hover { background: #46513d; }
-.home-reading { display: flex; flex-wrap: wrap; gap: 8px 15px; margin-top: 13px; }
+.home-reading { display: flex; flex-wrap: wrap; gap: 3px 13px; }
 .home-reading button {
   min-height: 31px;
   border: 0;
@@ -807,10 +816,9 @@
 #m-folio > .folio-stats > div { display: block; padding-inline: 6px; }
 #m-folio > .folio-stats dd { margin-top: 3px; }
 #m-folio > .folio-stats .folio-meter { margin-top: 5px; }
-#modal .event-reading #m-stage { margin-top: 0; }
 #modal .event-reading #m-opts { grid-template-columns: minmax(0, 1fr); gap: 5px; }
 #modal .event-reading #m-opts > .opt { margin: 0; }
-#modal .event-reading :is(#m-stage, #m-body, .decision-brief) { line-height: 1.7; }
+#modal .event-reading :is(#m-body, .decision-brief) { line-height: 1.7; }
 #modal .strategy-instant, #modal .strategy-later { display: block; }
 #modal .strategy-instant { color: #634e32; }
 #modal .strategy-later { margin-block: 4px; color: #374e43; }

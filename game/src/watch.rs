@@ -63,6 +63,10 @@ impl Work {
 #[derive(Clone, Copy)]
 pub struct Job { pub lane: Lane, pub work: Work, pub start: u32, pub due: u32, pub receipt: Option<usize> }
 impl Job {
+    pub fn returns_crew_at(self, time: u32) -> bool {
+        self.start / 24 != time / 24 || matches!(self.work, Work::NeighborAid(_) | Work::StoryOrder(_, _, _))
+    }
+
     pub fn name(self) -> &'static str {
         match self.work {
             Work::Gate(trip) => trip.name(),

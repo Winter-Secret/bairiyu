@@ -178,7 +178,8 @@ pub fn render_numbers(city: &City) {
 
 pub fn render_mechanisms(
     city: &City, watch: &crate::watch::Watch, desk: &crate::magistrate::Desk,
-    accounts: &crate::accounts::Accounts, accords: &crate::accord::Accords, active: bool, gate_ready: bool,
+    accounts: &crate::accounts::Accounts, accords: &crate::accord::Accords, story: &crate::story::Story,
+    active: bool, can_dispatch: bool, gate_ready: bool,
 ) {
     use crate::watch::{Lane, LANES};
 
@@ -188,7 +189,7 @@ pub fn render_mechanisms(
         return;
     }
     let tightest = city.critical_bank();
-    let nightly = city.tax_assessment(city.day, city.flood > 1.0, city.plague, city.price, city.market_stock);
+    let nightly = crate::risk::projected_tax(city, watch, desk, accords);
     let (relief_grain, relief_silver, relief_grade) = game::relief_amount(city.court);
     let relief_day = city.relief_eligible_day();
     let available = if city.court < 45.0 { "朝誉不足 45".to_owned() }
@@ -236,10 +237,17 @@ pub fn render_mechanisms(
         put(&format!("height-{i}"), format!("{:.2} 丈", bank.dike));
         put(&format!("head-{i}"), format!("{:.2} 丈", city.pressure(i)));
         put(&format!("wet-{i}"), format!("{:.0}／100", bank.wet));
-        put(&format!("seep-{i}"), match desk.surveyed[i] {
-            0 => "尚无亲勘回报".into(),
-            day => format!("最近亲勘 · 第 {day} 日"),
-        });
+        put(&format!("margin-detail-{i}"), format!("堤顶 {:.2} 丈 − 折算水势 {:.2} 丈。当前综合险度 {}。",
+            bank.dike, city.pressure(i), city.bank_risk(i).label()));
+        put(&format!("height-detail-{i}"), city.bank_wear_reading(i));
+        put(&format!("head-detail-{i}"), city.bank_head_components(i));
+        let survey = desk.observation(crate::magistrate::Task::Survey(i));
+        put(&format!("seep-{i}"), survey.map_or_else(|| "尚无亲勘回报".into(), |(time, _)| {
+            format!("最近亲勘 · {}", crate::mechanism_links::time_label(*time, false))
+        }));
+        if let Some((_, note)) = survey {
+            put(&format!("seep-detail-{i}"), format!("勘验时所见。{note}"));
+        }
     }
     put("breach", format!("累计 {} 次", city.breach));
     put("mouth", if city.breach == 0 { "尚无口门" }
@@ -250,9 +258,22 @@ pub fn render_mechanisms(
         else if gate_ready { "已转砖近埠".into() }
         else { "转砖尚无办结回报".into() });
     put("strategy", city.strategy_name().into());
+    put("patrol", if city.last_inspect == 0 { "尚无巡堤回报".into() } else { format!("最近第 {} 日巡堤", city.last_inspect) });
+    put("patrol-detail", format!("当前巡堤 {} 两、10 人、河工 2 小时。先读险度和余量，再选巡护或增筑。",
+        fmt_n(city.order_silver("inspect"))));
+    put("diversion", format!("开渠约退 {:.1} 尺", city.canal_drop(city.strategy) * 10.0));
+    put("diversion-detail", format!("本局开渠报价 {} 两。若办成时河工和水情与眼下一致，预计退 {:.1} 尺；已在抗役时水工会打折。",
+        fmt_n(city.order_silver("canal")), city.canal_drop(city.strategy) * 10.0));
+    put("riverchoice", if city.breach == 0 { "尚未决口" } else if !city.river_decided { "待定河势" }
+        else if city.inner_only { "退守内城" } else if city.river_shift > 0.0 { "新路行河" } else { "复归故道" }.into());
     put("grain", format!("{} 石 · 约 {:.1} 夜", fmt_n(city.grain), city.grain / need.max(1.0)));
     put("rations", format!("{need:.1} 石／夜"));
-    put("reserve", format!("{} 石", fmt_n(desk.reserve)));
+    put("reserve", format!("{}／{} 石", fmt_n(desk.reserve), fmt_n(city.reserve_capacity())));
+    put("reserve-available", fmt_n(desk.reserve));
+    put("grain-detail", format!("现有主仓粮 {} 石，每夜约发 {} 石，高仓另存 {} 石。子正只从主仓支领。",
+        fmt_n(city.grain), fmt_n(need), fmt_n(desk.reserve)));
+    put("rations-detail", format!("现有主仓粮 {} 石，按眼下人口，每夜约发 {} 石。高仓粮可先启封再支给。",
+        fmt_n(city.grain), fmt_n(need)));
     if city.midseason_relief {
         put("stock", format!("{:.1} 日", city.market_stock));
         put("shortage", format!("连续 {} 夜", city.market_shortage_nights));
@@ -275,12 +296,30 @@ pub fn render_mechanisms(
         }
     }
     put("price", format!("{:.2} 两／石", city.price));
+    let price_detail = if city.civic_pressure {
+        let discount = city.market_hardship(city.price, city.market_stock) * 24.0;
+        format!("粮铺周转 {:.1} 日。只按眼下米价和库存，米贵缺货一项会折商税约 {discount:.0}%。", city.market_stock)
+    } else { String::new() };
+    put("price-detail", price_detail);
     put("plague", format!("{:.1} 点", city.plague));
+    if !city.plague_last.is_empty() {
+        put("plague-detail", city.plague_last.clone());
+        put("plague-now-detail", city.plague_last.clone());
+    }
     put("shelter", format!("{} 人 · 占 {:.1}%", fmt_n(city.sheltered),
         100.0 * city.sheltered / city.pop.max(1.0)));
     put("population", format!("{} 口", fmt_n(city.pop)));
-    put("porridge", if city.porridge_relief_active() { format!("有效至第 {} 日夜结", city.porridge_relief_ends() - 1) }
-        else { "暂无近期赈粥".into() });
+    let porridge = city.porridge_relief_ends().saturating_sub(city.day);
+    let queues = city.shelter_queues_until().saturating_sub(city.day);
+    put("porridge", if porridge > 0 { format!("赈粥余 {porridge} 夜") } else { "暂无近期赈粥".into() });
+    let mut remaining = Vec::new();
+    if porridge > 0 {
+        remaining.push(format!("赈粥供食至第 {} 日夜结。", city.porridge_relief_ends() - 1));
+    }
+    if queues > 0 && (city.livelihood_watch || city.midseason_relief) {
+        remaining.push(format!("分棚缓增余 {queues} 夜，至第 {} 日夜结。", city.shelter_queues_until() - 1));
+    }
+    if !remaining.is_empty() { put("porridge-detail", remaining.join("")); }
     put("morale", format!("{:.1}／100", city.morale));
     put("tax", format!("今夜约 {} 两", fmt_n(nightly.collected)));
     let tax_breakdown = accounts.latest_night().map_or("", |entry| entry.note.as_str());
@@ -306,21 +345,149 @@ pub fn render_mechanisms(
     }).collect::<Vec<_>>().join(" · "));
     put("accord", format!("{} 约在办 · {} 约已兑", active_accords, accords.kept));
     put("coalition", current_case);
+    put("labor-petitions", city.labor_petitions.to_string());
+    let conscription = city.conscription_outlook();
+    put("conscript", format!("已办 {} 次", city.draft_count));
+    put("conscript-detail", conscription.clone());
+    if let Some(progress) = city.ultimatum_progress() {
+        put("coalition-detail", format!("{} {progress}", city.ultimatum_text().unwrap_or_default()));
+    } else {
+        put("coalition-detail", conscription);
+    }
+    let (top, low, spread, loss, low_loss) = city.projected_tilt();
+    let weak = city.power_pair().map_or(low, |(_, weak, _)| weak);
+    put("tilt", format!("今夜预计扣民心 {loss:.2} 点"));
+    let conflict = city.power_pair().and_then(|(strong, weak, gap)|
+        crate::events::power_story(strong, weak).map(|event| (strong, weak, gap, event)));
+    if conflict.is_some() {
+        let day = crate::events::first_power_day(city).max(city.day + u32::from(watch.hour() >= 12));
+        if day <= game::DAYS { put("tilt-conflict-due", (day * 24 - 12).to_string()); }
+    }
+    let conflict_note = conflict.map_or_else(
+        || "目前没有满足门槛且尚未发生的两方争执。".to_owned(),
+        |(strong, weak, gap, event)| {
+            let day = crate::events::first_power_day(city).max(city.day + u32::from(watch.hour() >= 12));
+            let timing = if day > game::DAYS { "已无后续午时检查。".into() }
+                else { format!("若格局持续，最早第 {day} 日 12:00 检查；其他到时来报可能顺延。") };
+            format!("可能起争执：{}与{}，相差 {gap:.1} 点，涉及《{}》。{timing}",
+                city.factions[strong].name, city.factions[weak].name, event.title)
+        });
+    put("tilt-detail", format!("当前{} {:.1}、{} {:.1}。计入例行信任回调后，估相差 {spread:.1} 点；势倾这一项扣民心 {loss:.2} 点、{}信任 {low_loss:.2} 点。试算未计入之后的差务和来报。{conflict_note}",
+        city.factions[top].name, city.factions[top].value, city.factions[low].name, city.factions[low].value, city.factions[low].name));
+    let (tilt_advice, tilt_orders) = match weak {
+        0 => ("先问士绅当前是否愿谈。粮充足且渡船能回报时，输粟办成会提高士绅信任。", "tribute"),
+        1 => ("先停下新一轮征夫。巡堤办成可提高农户信任；主仓够用且粮行能承受时，再权衡平粜。", "inspect,granary"),
+        2 => ("查粮行的购粮约和船期。购粮办结能提高商贾信任；反复平粜会磨掉这份配合。", "buygrain"),
+        3 => ("先保棚户领得到粥，有病家等候则排施药。两件办成都会提高流民信任。", "porridge,medicine"),
+        _ => ("问老杜目前能不能出力。先巡险脚，确实缺堤高时再加筑，这两类差务办成会提高河工信任。", "inspect,dike"),
+    };
+    put("tilt-now-action", tilt_advice.into());
+    put("tilt-orders", tilt_orders.into());
+    if can_dispatch && city.ending.is_none() {
+        put("tilt-council", weak.to_string());
+        put("coalition-council", city.polity.ultimatum.map_or(1, |u| u.a).to_string());
+        put("conscript-council", "1".into());
+    }
+    let lists = |grudges: bool| city.factions.iter().map(|f| {
+        format!("{} {}", f.name, if grudges { f.grudge } else { f.favor })
+    }).collect::<Vec<_>>().join(" · ");
+    put("favor", lists(false));
+    put("grudge", lists(true));
+    let (silver, grain) = city.next_levy_yield();
+    put("levy", format!("下次约银 {} 两、粮 {} 石", fmt_n(silver), fmt_n(grain)));
+    put("levy-detail", format!("已办 {} 次。士绅信任 {:.1}。发令扣民心 4；办成士绅信任 −12、农户 +3。",
+        city.levy_count, city.fac("士绅")));
+    if city.labor_petition().is_some() {
+        put("coalition-now-action", "查看点役册的停征和留人试算。若人手不够，可从同一处请王里正通融；调人后再决定回田或留班。".into());
+    }
+    if city.ending.is_none() {
+        use crate::risk::{self, Action, politics, recovery};
+        use crate::magistrate::Task;
+
+        let mut write_advice = |node: &str, advice: &politics::Advice| {
+            put(&format!("{node}-repair-summary"), advice.summary.clone());
+            for (i, step) in advice.steps.iter().enumerate() {
+                let (act, id, index) = if can_dispatch {
+                    match step.action {
+                        Some(Action::Council(side)) => ("council", "", side),
+                        Some(Action::Order(id, place)) => ("guide-order", id, place),
+                        Some(Action::Bank(bank)) => ("field-dike", "guide", bank),
+                        Some(Action::Field(task @ (Task::VisitShelter | Task::Survey(_)))) =>
+                            ("guide-personal", task.action_id(), usize::from(task.place())),
+                        Some(Action::Field(task)) => ("field-guide", task.action_id(), task.bank().unwrap_or(0)),
+                        Some(Action::Case(id, _)) => ("county-open", "", id),
+                        Some(Action::Neighbor) => ("neighbors", "", 0),
+                        Some(Action::Accounts) => ("accounts-read", "book", 0),
+                        Some(Action::Mouth | Action::Gate | Action::River) => ("scene", "", 0),
+                        _ => ("", "", 0),
+                    }
+                } else { ("", "", 0) };
+                put(&format!("{node}-repair-{i}"), format!("{}|{}|{}|{act}|{id}|{index}|{}",
+                    step.title, step.status, step.effect, step.button));
+            }
+        };
+        let labor = politics::petition(city, watch).or_else(|| politics::before_petition(city, watch, accords));
+        if let Some(advice) = &labor {
+            write_advice("conscript", advice);
+            write_advice("coalition", advice);
+        }
+        if let Some(advice) = politics::tilt(city, watch, accords) { write_advice("tilt", &advice); }
+
+        let alerts = risk::collect(city, watch, desk, accords, story, gate_ready);
+        for alert in &alerts {
+            let Some(node) = crate::mechanism_links::forecast_node(&alert.key) else { continue; };
+            if node == "coalition" && (alert.key == "labor-repair" || city.labor_petition().is_some()) { continue; }
+            if let Some(advice) = recovery::plan(node, Some(alert), city, watch, desk, accords, story) {
+                write_advice(&format!("alert-{}", alert.key), &advice);
+            }
+        }
+        for node in ["margin", "head", "wet", "seep", "height", "patrol", "water", "diversion", "mouth",
+            "breach", "bundles", "grain", "reserve", "rations", "stock", "price", "shortage", "crowd",
+            "porridge", "flood", "shelter", "population", "clinic", "plague", "morale", "tax", "silver",
+            "court", "audit", "tribute", "labor", "factions", "coalition", "accord", "neighbors", "case", "gate"]
+        {
+            if node == "coalition" && labor.is_some() { continue; }
+            let exact = alerts.iter().find(|a| crate::mechanism_links::forecast_node(&a.key) == Some(node));
+            if let Some(advice) = recovery::plan(node, exact, city, watch, desk, accords, story) {
+                write_advice(node, &advice);
+            }
+        }
+        for i in 0..game::SEC_NAMES.len() {
+            let key = format!("bank-{i}");
+            let fallback = risk::Alert { key: key.clone(), topic: "堤防", title: String::new(), detail: String::new(),
+                action: Action::Bank(i), due: city.day * 24, urgent: false };
+            let alert = alerts.iter().find(|a| a.key == key).unwrap_or(&fallback);
+            if let Some(advice) = recovery::plan("margin", Some(alert), city, watch, desk, accords, story) {
+                write_advice(&format!("bank-{i}"), &advice);
+            }
+        }
+    }
     put("neighbors", format!("{} 封待覆", city.neighbors.pending()));
     put("court", format!("{:.0}／100", city.court.floor()));
+    put("summons", format!("朝誉 {:.0} · 调粮门槛 76", city.court.floor()));
+    put("summons-detail", if city.day < 26 { "第 26 日 11:00 起检查府衙催拨河工粮。第 34 日的漕粮催科按固定日程。".into() }
+        else { "府衙催拨河工粮还取决于当日事件排期和本局是否已发生过。第 34 日的固定催漕另算。".into() });
     put("relief", available);
     put("relief-detail", if city.court < 45.0 { "现时朝誉未到递奏门槛。".into() } else {
         format!("按现时朝誉估计，{relief_grade}可拨粮 {} 石、银 {} 两。到账按回报时的朝誉核定，并扣 9 点。",
             fmt_n(relief_grain), fmt_n(relief_silver))
     });
-    put("tribute", "需主仓 900 石".into());
+    put("tribute", format!("主仓 900 石 · 朝誉 +{:.0}", city.tribute_court_gain()));
+    put("river-relief-balance", city.river_relief_balance.to_string());
+    put("livelihood-balance", city.livelihood_balance.to_string());
     put("audit", if city.cover_up { format!("饰报待复核 · 第 {} 日", city.cover_due) }
         else if city.bribe { "有程仪待追查".into() }
         else { format!("巡河日程 · 第 {} 日", city.audit_day) });
+    let open_cases = crate::story::CASES.iter().filter_map(|case| match story.state(case) {
+        crate::story::Status::Open { due } => Some((due, case.title)),
+        _ => None,
+    });
+    put("case", open_cases.min().map_or_else(|| "暂无待批县案".into(), |(due, title)|
+        format!("{} · {}", title, crate::mechanism_links::time_label(due, true))));
     put("ending", city.ending.as_ref().map(|end| end.title.clone())
         .unwrap_or_else(|| format!("当前第 {}／100 日", city.day)));
     for id in ["medicine", "granary", "porridge", "buygrain", "report", "inspect",
-        "canal", "dike", "buyfascines", "relief", "tribute", "conscript", "relocate", "levy"]
+        "canal", "dredge", "dike", "buyfascines", "relief", "tribute", "conscript", "relocate", "levy"]
     {
         let spec = crate::watch::spec(id);
         let (finish, status) = if city.ending.is_some() {
@@ -336,6 +503,9 @@ pub fn render_mechanisms(
             (done, format!("{what}{}办结", crate::mechanism_links::time_label(done, false)))
         };
         put(&format!("action-{id}"), format!("{finish}|{status}"));
+        if can_dispatch && city.ending.is_none() && city.can_order(id).is_ok() && !watch.busy(spec.lane) {
+            put(&format!("ready-{id}"), "true".into());
+        }
     }
     for (id, task, lane) in [
         ("visit", crate::magistrate::Task::VisitShelter, Lane::Magistrate),
@@ -361,6 +531,10 @@ pub fn render_mechanisms(
             (done, format!("{what}{}办结", crate::mechanism_links::time_label(done, false)))
         };
         put(&format!("action-{id}"), format!("{finish}|{status}"));
+        if can_dispatch && city.ending.is_none() && desk.unavailable(task, city).is_none() && !watch.busy(lane)
+            && (lane == Lane::Magistrate || city.ap > 0) {
+            put(&format!("ready-{id}"), "true".into());
+        }
     }
     let _ = panel.set_attribute("data-readings", &reading);
 }

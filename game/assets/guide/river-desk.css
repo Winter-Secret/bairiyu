@@ -15,13 +15,39 @@
 #county-priority .attention-brief button { white-space: nowrap; }
 #case-desk > summary {
   cursor: pointer;
-  padding: 6px 9px;
-  border: 1px solid #948262a0;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #b79b63;
+  border-radius: 4px;
+  background: #dcc08a;
+  color: #28271d;
+  box-shadow: inset 0 1px #ffebbd, 0 2px 6px #10150f65;
+  line-height: 1.4;
+}
+#case-desk > summary strong { white-space: nowrap; }
+#case-desk > summary:hover, #case-desk[open] > summary { background: #f0d6a1; }
+#case-desk > summary:focus-visible { outline: 2px solid #fff3d1; outline-offset: 2px; }
+#case-desk .desk-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-inline-start: 5px;
+  vertical-align: 1px;
+}
+#desk-count, #desk-urgent-count {
+  display: inline-block;
   border-radius: 3px;
-  color: #f0deaf;
+  padding: 2px 5px;
+  background: #3d4537;
+  color: #f6e6be;
+  font: 700 11px/1.35 var(--sans, sans-serif);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-#case-desk > summary span { margin-inline-start: 6px; color: #cfbf9b; font-size: 11px; }
+#desk-count[data-kind="forecast"] { background: #564025; color: #fff2ce; }
+#desk-urgent-count { background: #863c30; color: #fff3e7; }
+#desk-count[hidden], #desk-urgent-count[hidden] { display: none; }
 #case-desk .desk-sheet {
   position: absolute;
   inset: calc(100% + 4px) 0 auto auto;
@@ -32,6 +58,7 @@
   padding: 10px 14px;
   background: #202b23;
   color: #f0e7d2;
+  border-radius: 4px;
   border: 1px solid #a08a64;
   box-shadow: 0 10px 28px #0008;
 }
@@ -46,7 +73,16 @@
   cursor: pointer;
 }
 .desk-tabs button[aria-selected="true"] { border-bottom-color: #dfbf82; color: #fff1cd; }
-#campaign-risk-count { margin-inline-start: 2px; font-size: 11px; color: #e7cb93; }
+#campaign-risk-count {
+  margin-inline-start: 4px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: #dcc08a;
+  color: #28271d;
+  font: 700 11px/1.35 var(--sans, sans-serif);
+}
+#campaign-risk-count:empty { display: none; }
+#desk-risk-tab.has-urgent #campaign-risk-count { background: #863c30; color: #fff3e7; }
 #desk-pending #county-leads, #desk-other-pending { display: grid; gap: 6px; }
 #desk-pending .county-lead { width: 100%; text-align: start; }
 #desk-other-pending button { margin-block-start: 3px; text-align: start; }
@@ -267,7 +303,7 @@
 .river-compare-grid button + button { border-inline-start: 1px solid #a3977155; }
 .river-compare-grid button:enabled:hover { background: #35453a; }
 .river-compare-grid button:disabled { cursor: default; color: #d9c7a3; }
-.river-compare-grid button:has(.bank-line small) { background: #3c4030; }
+.river-compare-grid button:has(.bank-critical) { background: #3c4030; }
 .river-compare-grid button[data-level="watch"] { background: #51452e; }
 .river-compare-grid button[data-level="urgent"] { background: #57362d; color: #ffe0c7; }
 .river-compare-grid .bank-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 5px; }
@@ -347,6 +383,14 @@
   margin-bottom: clamp(12px, 7vh, 85px);
   padding: 17px clamp(16px, 2.3vw, 28px);
   background: #22291ff7;
+}
+#ui[data-arrival] #field-guide:not(.hidden) {
+  align-self: start;
+  justify-self: start;
+  margin: 6px 0 0;
+}
+#ui[data-arrival] #main:has(> #field-guide:not(.hidden)) {
+  grid-template: "guide" minmax(0, 1fr) / minmax(0, 1fr);
 }
 #ui[data-desk-intro="river"] #main:not(:has(#right .dispatch-draft)) {
   grid-template: "guide scene" minmax(0, 1fr) / minmax(220px, 25%) minmax(0, 850px);
@@ -428,3 +472,7 @@
   #right #field-ledgers { grid-template-columns: minmax(0,1fr) auto; }
   #ui[data-desk-intro="river"] #field-reading { display: none; }
 }
+
+.river-compare-grid .bank-risk-grade[data-grade="low"] { color: #b6cbb8; }
+.river-compare-grid .bank-risk-grade[data-grade="medium"] { color: #f1c789; }
+.river-compare-grid .bank-risk-grade:is([data-grade="high"], [data-grade="open"]) { color: #ffb19b; }

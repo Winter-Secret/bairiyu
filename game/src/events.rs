@@ -115,8 +115,8 @@ pub static EVENTS: &[EventDef] = &[
         id: "xiangfu_watch",
         kicker: "河上 · 三更",
         title: "老杜没睡",
-        quote: "水报告知的是当地已涨，不等于省城同时发生。",
-        source: "对照1841—12、13；到达间隔为游戏设定",
+        quote: "",
+        source: "对读牛鉴、麟庆奏报，1841—12、13，印刷第626页，PDF第631页。本幕把各报水地点与本城区分开。到水间隔为游戏设定。",
         body: "三更时船头一沉，缆绳绷得吱吱响。老杜摸黑往人手里塞柳枝：『岸上这几捆都使得，库里的别动。后头还有水。』",
         opts: &[opt("按他说的办", "今夜水涨较缓", Delta { water: 0.05, court: 2.0, ..Delta::ZERO }, "天亮时才有人去取昨夜送来的饭。锅里的粥已经凉透了。", "")],
     },
@@ -124,8 +124,8 @@ pub static EVENTS: &[EventDef] = &[
         id: "xiangfu_verify",
         kicker: "县署 · 三更",
         title: "驿差叩门",
-        quote: "水报告知的是当地已涨，不等于省城同时发生。",
-        source: "对照1841—12、13；到达间隔为游戏设定",
+        quote: "",
+        source: "对读牛鉴、麟庆奏报，1841—12、13，印刷第626页，PDF第631页。复探与本城收报先后为剧情安排。游戏时刻按本局水情计。",
         body: "驿差把湿纸往灯下一举：『大人，沁河那封是后报。水还在后头。』门外有人喊要车，说柳料还码在库里，一捆没走。",
         opts: &[opt("传给各段值夜的人", "水涨一尺二寸；未来三日塘报较准", Delta { water: 0.12, court: 1.0, ..Delta::ZERO }, "传报的人刚下台阶，堤边的报水梆子就响了。", "xiangfu_forecast")],
     },
@@ -133,8 +133,8 @@ pub static EVENTS: &[EventDef] = &[
         id: "xiangfu_wait",
         kicker: "堤上 · 三更",
         title: "梆子响了",
-        quote: "当地放晴不是上游无洪的证据。",
-        source: "对照1841—12、13；水位增量为游戏设定",
+        quote: "",
+        source: "对读牛鉴、麟庆奏报，1841—12、13，印刷第626页，PDF第631页。本幕用当地雨势缓、上游来水仍到来解释抢运柳料。水位增量为游戏设定。",
         body: "雨小了，梆声却一阵紧过一阵。老杜赶来时裤管湿到了膝上。『大人，昨儿那道水印没了。库里有料，可这会子到哪儿喊车？』",
         opts: &[opt("开库，去叫赶车的", "水涨二尺；堤身更湿", Delta { water: 0.20, wet: 6.0, ..Delta::ZERO }, "车夫从被窝里起来。到库门口一摸，才想起钥匙还在管事身上。", "")],
     },
@@ -178,8 +178,8 @@ pub static EVENTS: &[EventDef] = &[
         id: "xiangfu_supply",
         kicker: "朱仙镇 · 码头",
         title: "一船五家",
-        quote: "鄢陵民程明新等合出运脚，将秫秸、谷草运往祥汛大工售卖。",
-        source: "《道光钱粮奏折》所收程明新案",
+        quote: "",
+        source: "取材于《光绪祥符县志》卷八所记买运砖石等河工采购。五家合船、朱仙镇码头及支付数为剧情拟写。",
         body: "来报的不是官船。五户人把秸秆捆好，坐在朱仙镇码头等脚船。最老的那个掏出一张分账的纸，油灯下已看不清末尾两个字。『有人说拿料就给钱，也有人说要等开工。大人，我们费倒是凑了，再等两天，这船还租不租？』",
         opts: &[
             opt("先垫脚钱，合船取料", "银 140；占渡船 7 小时，回港收料四垛", Delta { silver:-140.0, ..Delta::ZERO }, "码头五家各摊开一张布，拆着点了数。仓里添了四垛料。", "supply_coop"),
@@ -235,43 +235,43 @@ pub static EVENTS: &[EventDef] = &[
         title: "漕粮催科",
         quote: "籴甚贵伤民，甚贱伤农。",
         source: "《汉书·食货志》",
-        body: "京仓遣使至，催漕粮三千石北上。使者道：『这份催粮文书点了要上运的粮。若本地确留不出来，请报明哪一仓、为何短缺，我照话回府。』城中仓粮已见底。",
+        body: "开封府转来催漕公文，要祥符县从县里账上核出两千六百石，交运北上。仓吏带来余粮账，等知县核定照额交运，还是据实向府衙报灾请免。",
         opts: &[
-            fopt("输粮北上", "粮 2600，朝誉 +6", Delta { grain: -2600.0, silver: 900.0, morale: -5.0, court: 6.0, ..Delta::ZERO }, "漕船北去，仓中更空。使者满意而归。", "", &[("士绅", 4.0), ("农户", -5.0), ("流民", -4.0)]),
-            fopt("上书乞免，以灾情陈情", "银 120，朝誉 +2", Delta { silver: -120.0, morale: 3.0, court: 2.0, ..Delta::ZERO }, "使者拂袖而去，奏疏已发。", "", &[("农户", 4.0), ("士绅", -2.0)]),
-            fopt("托词河阻，拖延不报", "银 60，朝誉 -5", Delta { silver: -60.0, morale: -2.0, court: -5.0, ..Delta::ZERO }, "文书压在案底，你知此事未了。", "", &[("士绅", -2.0), ("商贾", 2.0)]),
+            fopt("照额交运漕粮", "县账出粮 2600 石、运费拨入 900 两", Delta { grain: -2600.0, silver: 900.0, morale: -5.0, court: 6.0, ..Delta::ZERO }, "两千六百石从县仓账上划出，交给承运人。随公文拨下的九百两运费记入县账。", "", &[("士绅", 4.0), ("农户", -5.0), ("流民", -4.0)]),
+            fopt("具文报灾，请府衙转报免运", "银 120，朝誉 +2", Delta { silver: -120.0, morale: 3.0, court: 2.0, ..Delta::ZERO }, "灾情与存粮账已送开封府，请它转报。县里这次留粮等回文。", "", &[("农户", 4.0), ("士绅", -2.0)]),
+            fopt("以水路受阻缓发，暂不报灾", "银 60，朝誉 -5", Delta { silver: -60.0, morale: -2.0, court: -5.0, ..Delta::ZERO }, "粮没有出仓，备运的银已花去六十两。县里没交粮，也没递上灾情与仓账。", "", &[("士绅", -2.0), ("商贾", 2.0)]),
         ],
     },
-    // ---------------- 京师调粮 ----------------
+    // ---------------- 府衙催拨河工粮 ----------------
     EventDef {
         id: "courtcall",
-        kicker: "朝命",
-        title: "京师调粮",
-        quote: "漕转山东粟，以给中都官。",
-        source: "《史记·平准书》",
-        body: "朝中念你治河得力，行文下来：邻郡河工危急，调汴州漕粮二千石，并要在堤夫役中抽人北去，克日开船。来使笑得很客气：『府里让我来催调粮。邻郡的工班等粮开工，请大人说清这趟能装多少，什么时辰起船。』——名字越响，差事越重；这桩应得越顺，下一桩便来得越快。",
+        kicker: "开封府 · 催拨",
+        title: "府衙催拨河工粮",
+        quote: "",
+        source: "此幕为剧情拟写。开封府与祥符县的隶属关系见《清史稿》卷六十二〈地理九〉河南开封府条。拨粮、借工、折银与工费为本作设定。",
+        body: "邻地抢险工班缺粮。开封府来文，要祥符县核拨县账下的两千石粮和八名工役。师爷带来本县存粮簿，请你核对能否照办。",
         opts: &[
             fopt(
-                "应命输粮，不误朝期",
-                "粮 2000，抽夫，民心动摇",
+                "照府文拨粮、派工",
+                "县账出粮 2000 石、派工 8 人；府拨工运费 600 两",
                 Delta { grain: -2000.0, silver: 600.0, labor: -8.0, morale: -6.0, court: 8.0, ..Delta::ZERO },
-                "车队冒雨北去。堤上有人低声问：今年的粮，还够吃到几时？",
+                "县账实出两千石，派出八人。府拨六百两工运费入县账。老杜看着少了人的工班，回堤上重新排班。",
                 "",
                 &[("士绅", 4.0), ("农户", -5.0), ("流民", -5.0)],
             ),
             fopt(
-                "以河工正急，上疏乞缓",
+                "具文报急，请开封府准缓",
                 "银 200，朝誉 -6",
                 Delta { silver: -200.0, morale: 3.0, court: -6.0, ..Delta::ZERO },
-                "奏疏写得情辞恳切。来使把文书卷起，脸沉了三分。",
+                "县衙花二百两备文核报，粮和人留给本县。府差带走报文，缓拨还须等府衙回批。",
                 "",
                 &[("农户", 4.0), ("士绅", -2.0)],
             ),
             fopt(
-                "输其半，余以银折",
+                "按府文的备选办法，发粮折银",
                 "粮 1000，银 300",
                 Delta { grain: -1000.0, silver: -300.0, morale: -2.0, court: 2.0, ..Delta::ZERO },
-                "半粮半银，两边都过得去，两边都不满意。来使留下一句『好自为之』。",
+                "县里发一千石，另付三百两折银。余粮和工班留在祥符，府差带回实发清单。",
                 "",
                 &[("士绅", 2.0), ("农户", -2.0)],
             ),
@@ -287,15 +287,15 @@ pub static EVENTS: &[EventDef] = &[
         body: "御史乘舟顺流而下，泊于城下。他不问水势，先调河工簿册，又点数仓廪，最后指着堤上一处新土问：『此工，费银几何？』随行书吏的笔停在纸上，等你开口。",
         opts: &[
             fopt(
-                "据实奏报，请拨帑金",
+                "把实账交御史，请他转报支援",
                 "银 500，粮 600，朝誉 -8",
                 Delta { silver: 500.0, grain: 600.0, morale: 2.0, court: -8.0, ..Delta::ZERO },
-                "你把决口、饥疫、流民一一写在纸上。御史皱眉，却还是在奏疏里添了一句『尚知民事』。",
+                "你把已经办成的工程和仍缺的钱粮分项交御史。回批准拨五百两银和六百石粮；上级也记下了这几处缺失。",
                 "audit_report",
                 &[("农户", 3.0), ("流民", 3.0), ("士绅", -2.0)],
             ),
             fopt(
-                "厚馈程仪，结好天使",
+                "私送五百两礼银给御史",
                 "银 500，朝誉 +10",
                 Delta { silver: -500.0, morale: -2.0, court: 10.0, ..Delta::ZERO },
                 "银箱抬上御史的船。他收了，说：『河工艰辛，本官自当为尔等周全。』",
@@ -332,7 +332,7 @@ pub static EVENTS: &[EventDef] = &[
         kicker: "西洼 · 领赈",
         title: "门板背面的名字",
         quote: "郑州灾后的奏报记有灾户起初靠家中余粮，粮尽后才陆续来领赈。",
-        source: "《清代黄河流域洪涝档案史料》1888—22，第768—769页。借用郑州赈济案例，祥符场景为拟构。",
+        source: "《清代黄河流域洪涝档案史料》1888—22，印刷第768页（PDF第773页）。借用郑州余粮用尽后前来求赈的记载，祥符场景为拟构。",
         body: "裴婆婆在仓外排队，孙禾从巷尾抬来半截门板。板背写着三个棚号，是借粮度日、今日才来的人。开仓发一回，能先顾到眼前的人。照棚号去查，则能找到还走不动的几户。",
         opts: &[
             fopt("加开一处发米，先应急", "粮 900 · 新来的人今日也能领，离不开棚的住户尚待看望", Delta { grain: -900.0, morale: 8.0, ..Delta::ZERO }, "仓吏把秤搬到廊外。裴婆婆领完，没急着走，回头朝空着的巷口看。", "relief_queue", &[("流民", 6.0)]),
@@ -422,9 +422,9 @@ pub static EVENTS: &[EventDef] = &[
         source: "潘季驯《河防一览》",
         body: "秋雨复作，水又涨。堤经百日浸泡，如久病之人。幕僚进言三策。",
         opts: &[
-            opt("束水攻沙，刷深河床", "银 420，夫 30", Delta { silver: -420.0, labor: -30.0, water: -0.35, dike: -0.05, ..Delta::ZERO }, "河床下刷，水势稍杀。", ""),
-            opt("加筑月堤，以为重障", "银 640，夫 36", Delta { silver: -640.0, labor: -36.0, dike: 0.55, morale: -4.0, ..Delta::ZERO }, "月堤环抱大堤，如加一层甲。", ""),
-            opt("开减水坝，泄之于野", "银 240", Delta { silver: -240.0, water: -0.50, morale: -5.0, ..Delta::ZERO }, "坝开水出，白浪吞了城外的秋田。", ""),
+            opt("收窄水路，借急流冲沙", "银 420、夫役 30 · 河面回落，四段堤顶也略降", Delta { silver: -420.0, labor: -30.0, water: -0.35, dike: -0.05, ..Delta::ZERO }, "急流冲走泥沙，河面回落。四段堤顶也略低了，老杜叫人重新量堤顶与水面的距离。", ""),
+            opt("在险处外加筑一道月堤", "银 640，夫 36", Delta { silver: -640.0, labor: -36.0, dike: 0.55, morale: -4.0, ..Delta::ZERO }, "险段外添了一道弧形月堤，县里重新量了各段防线。赶工多派了一班人，乡里抱怨今夜没人换班。", ""),
+            opt("开减水坝，把水引到城外低地", "银 240", Delta { silver: -240.0, water: -0.50, morale: -5.0, ..Delta::ZERO }, "坝开水出，白浪吞了城外的秋田。", ""),
         ],
     },
     // ---------------- 最后一夜 ----------------
@@ -452,7 +452,7 @@ pub static EVENTS: &[EventDef] = &[
         opts: &[
             opt("急调民夫填塞", "银 80，夫 24", Delta { silver: -80.0, labor: -24.0, wet: -10.0, dike: 0.04, ..Delta::ZERO }, "草袋压下去，水浑了一阵，转清。", ""),
             opt("以桩石围压", "银 210", Delta { silver: -210.0, dike: 0.12, wet: -4.0, ..Delta::ZERO }, "打桩三百，石沉如雷。", ""),
-            opt("视为寻常渗水", "不费分文", Delta { wet: 12.0, morale: -2.0, ..Delta::ZERO }, "你转身回城，身后水声如沸。", ""),
+            opt("留人盯住渗水处", "不费分文", Delta { wet: 12.0, morale: -2.0, ..Delta::ZERO }, "你转身回城，身后水声如沸。", ""),
         ],
     },
     EventDef {
@@ -478,7 +478,7 @@ pub static EVENTS: &[EventDef] = &[
         opts: &[
             fopt("平价强令，开仓压价", "粮 600 · 米价应声落", Delta { grain: -600.0, morale: 7.0, price: -0.08, ..Delta::ZERO }, "仓米入市，价一日而平。", "sold_high", &[("商贾", -6.0), ("农户", 6.0), ("流民", 4.0)]),
             fopt("听其自便", "商税 +260 · 米价再涨", Delta { silver: 260.0, morale: -6.0, price: 0.07, ..Delta::ZERO }, "米价愈高，市面愈冷。", "", &[("商贾", 4.0), ("流民", -6.0)]),
-            fopt("借商银以购粮", "银 +1100 · 粮 600 · 米价微涨", Delta { silver: 1100.0, grain: 600.0, morale: -4.0, price: 0.03, ..Delta::ZERO }, "借银千一百两，立券于商，秋后须偿。", "", &[("商贾", 7.0), ("流民", 2.0)]),
+            fopt("向粮商借银，先赊一批米", "县库进银 1100 两、县仓进粮 600 石，市价上涨", Delta { silver: 1100.0, grain: 600.0, morale: -4.0, price: 0.03, ..Delta::ZERO }, "粮商先垫来六百石，也借给县里一千一百两。两笔都记在借据上，粮行仍按涨后的市价售米。", "", &[("商贾", 7.0), ("流民", 2.0)]),
         ],
     },
     EventDef {
@@ -516,8 +516,8 @@ pub static EVENTS: &[EventDef] = &[
         body: "市井传言：城主已备下船只，水至先走。夜里有人收拾细软出城。",
         opts: &[
             opt("张榜安民，立于堤上", "不费分文", Delta { morale: 7.0, ..Delta::ZERO }, "你在堤上站了一夜，谣言自散。", ""),
-            opt("捕造谣者，枭首示众", "民心 -7", Delta { morale: -7.0, ..Delta::ZERO }, "城门口挂起了人头，市井再无笑声。", ""),
-            opt("置之不理", "不费分文", Delta { morale: -3.0, ..Delta::ZERO }, "出城的人越来越多。", ""),
+            opt("收押散播者，报府查办", "民心 -7", Delta { morale: -7.0, ..Delta::ZERO }, "差役押走带头传话的人，案子报往府里。街上低了声，等官船的人仍不知道它去哪儿。", ""),
+            opt("置之不理", "不费分文", Delta { morale: -3.0, ..Delta::ZERO }, "街口仍没人知道官船去了哪，有人收拾行李，打算自己找路。", ""),
         ],
     },
     EventDef {
@@ -530,7 +530,7 @@ pub static EVENTS: &[EventDef] = &[
         opts: &[
             opt("发饷", "银 480", Delta { silver: -480.0, morale: 3.0, ..Delta::ZERO }, "银子发下去，辕门安静了。", ""),
             opt("许以粮", "粮 600", Delta { grain: -600.0, ..Delta::ZERO }, "每人三斗，兵卒骂骂咧咧地散了。", ""),
-            opt("斩其首者", "民心 -9", Delta { morale: -9.0, pop_n: -20.0, ..Delta::ZERO }, "辕门前挂了两个人头，其余人握紧了刀。", ""),
+            opt("请守备驱散，拒绝补饷", "民心 -9", Delta { morale: -9.0, pop_n: -20.0, ..Delta::ZERO }, "守备出面压下兵卒。推挤中共二十人丧命，欠饷仍未发，营门内外都没散尽。", ""),
         ],
     },
     EventDef {
@@ -567,7 +567,7 @@ pub static EVENTS: &[EventDef] = &[
         source: "《国语·晋语》",
         body: "一游方医者叩门，自言能治水毒，只求一纸官牒，好入城行医。",
         opts: &[
-            opt("授以官牒，设局施药", "银 120", Delta { silver: -120.0, plague: -12.0, morale: 3.0, ..Delta::ZERO }, "医局设在城隍庙，门前排起长队。", ""),
+            opt("给医者发许可，开点施药", "银 120", Delta { silver: -120.0, plague: -12.0, morale: 3.0, ..Delta::ZERO }, "医局设在城隍庙，门前排起长队。", ""),
             opt("试其术，许以重赏", "银 60", Delta { silver: -60.0, plague: -5.0, ..Delta::ZERO }, "医者熬了三锅药，病人退了热。", ""),
             opt("疑为细作，逐之", "不费分文", Delta { morale: -2.0, ..Delta::ZERO }, "医者背起药箱，头也不回地走了。", ""),
         ],
@@ -580,9 +580,9 @@ pub static EVENTS: &[EventDef] = &[
         source: "《左传·僖公十三年》",
         body: "邻城来使，衣衫尽湿：『敝邑仓廪已空，求借粮千石，秋后加倍奉还。』",
         opts: &[
-            opt("借粮千石", "粮 1000", Delta { grain: -1000.0, morale: 4.0, silver: 200.0, ..Delta::ZERO }, "粮车冒雨出城，使者叩首而去。", ""),
+            opt("应邻县来函，发粮一千石", "粮 1000", Delta { grain: -1000.0, morale: 4.0, silver: 200.0, ..Delta::ZERO }, "粮车照回函开出，对方先出的二百两脚费入祥符县账。", ""),
             opt("婉言谢绝", "不费分文", Delta { morale: -2.0, ..Delta::ZERO }, "使者站在雨里，久久未走。", ""),
-            opt("只赠三百石", "粮 300", Delta { grain: -300.0, morale: 2.0, ..Delta::ZERO }, "三百石不多，却够他们撑十日。", ""),
+            opt("只赠三百石", "粮 300", Delta { grain: -300.0, morale: 2.0, ..Delta::ZERO }, "三百石装上车，先给等赈最急的一批人。", ""),
         ],
     },
     EventDef {
@@ -665,8 +665,8 @@ pub static EVENTS: &[EventDef] = &[
         source: "《管子·牧民》",
         body: "城中几家大族同时闭门，捐输停了，义仓上锁，县学教谕也托病不来。管事递话：『上回我们开了私仓，这回又听说还要加派。请大人先说还要多少，我们才知道自己要留多少粮。』",
         opts: &[
-            fopt("亲往拜访，许以旌表", "银 180", Delta { silver: -180.0, morale: 3.0, ..Delta::ZERO }, "你在阶下站了半个时辰，匾额挂上，门开了。", "", &[("士绅", 12.0), ("流民", -2.0)]),
-            fopt("查其田亩，加征", "银 +500", Delta { silver: 500.0, morale: -3.0, ..Delta::ZERO }, "田册摊开，银子入库，门第从此不上你的街。", "", &[("士绅", -8.0), ("农户", 4.0)]),
+            fopt("上门劝开仓，允予公开表彰", "银 180", Delta { silver: -180.0, morale: 3.0, ..Delta::ZERO }, "你在阶下站了半个时辰，匾额挂上，门开了。", "", &[("士绅", 12.0), ("流民", -2.0)]),
+            fopt("照原摊册，催清工银欠额", "银 +500", Delta { silver: 500.0, morale: -3.0, ..Delta::ZERO }, "按原册把欠的五百两工银催入县库。沈家的私仓仍锁着，此后见了差役也不肯开门。", "", &[("士绅", -8.0), ("农户", 4.0)]),
             fopt("听其自便", "不费分文", Delta { morale: -1.0, ..Delta::ZERO }, "门一直关着，你从门前过了三次。", "", &[("士绅", -4.0), ("商贾", -2.0)]),
         ],
     },
@@ -692,7 +692,7 @@ pub static EVENTS: &[EventDef] = &[
         body: "米铺齐齐上了板，只留一扇小窗；价牌一日三换，买米的人排到巷尾。掌柜在帘后不出面。",
         opts: &[
             fopt("强令平价，违者罚", "不费银 · 米价落一钱", Delta { morale: 4.0, price: -0.10, ..Delta::ZERO }, "差役守在米铺门口，牌价一日未动。", "", &[("商贾", -7.0), ("农户", 7.0)]),
-            fopt("借其银，许以漕运之利", "银 +900 · 米价又涨", Delta { silver: 900.0, morale: -2.0, price: 0.08, ..Delta::ZERO }, "借券立下，米价却跟着又涨了一成。", "", &[("商贾", 9.0), ("流民", -4.0)]),
+            fopt("借粮行银，许其优先用县埠", "银 +900 · 米价又涨", Delta { silver: 900.0, morale: -2.0, price: 0.08, ..Delta::ZERO }, "粮行把九百两交给县库，拿到县埠先卸货的批条。街上米价又涨了。", "", &[("商贾", 9.0), ("流民", -4.0)]),
             fopt("任其自便", "不费分文 · 米价自涨", Delta { morale: -2.0, price: 0.12, ..Delta::ZERO }, "价牌换到第五块，你不再去看。", "", &[("商贾", 3.0), ("流民", -6.0)]),
         ],
     },
@@ -717,9 +717,9 @@ pub static EVENTS: &[EventDef] = &[
         source: "《汉书·食货志》",
         body: "堤上号子声停了。河工围坐雨中，说这几班确实做过工，可工钱还在欠单上。我今天召不齐旧班，除非您先说查哪笔、什么时候发。领头的老埽工把头巾扔在泥里。",
         opts: &[
-            fopt("补发工钱", "银 420", Delta { silver: -420.0, morale: 3.0, ..Delta::ZERO }, "钱串子摆上堤，号子声重新响起来。", "", &[("河工", 12.0)]),
+            fopt("补发工钱", "银 420", Delta { silver: -420.0, morale: 3.0, ..Delta::ZERO }, "钱串子摆上堤。老杜出去问能召回几个人，堤上还得等回班。", "", &[("河工", 12.0)]),
             fopt("换雇他县民夫", "银 260", Delta { silver: -260.0, labor: -10.0, dike: 0.10, ..Delta::ZERO }, "外县的人上了堤，本城的河工蹲在远处看。", "", &[("河工", -8.0)]),
-            fopt("亲自上堤，与工同食", "不费分文", Delta { morale: 5.0, ..Delta::ZERO }, "你接过铁锹挑了三担土，没人再提工钱。", "", &[("河工", 9.0), ("士绅", -3.0)]),
+            fopt("亲自上堤，与工同食", "不费分文", Delta { morale: 5.0, ..Delta::ZERO }, "你接过铁锹挑了三担土。老杜把欠条收在怀里，问下一次何时能兑。", "", &[("河工", 9.0), ("士绅", -3.0)]),
         ],
     },
     // ---------------- 旧事未了 ----------------
@@ -750,19 +750,6 @@ pub static EVENTS: &[EventDef] = &[
         ],
     },
     EventDef {
-        id: "ev_farm_widow",
-        kicker: "旧事",
-        title: "田里只剩妇人",
-        quote: "春耕夏耘，秋收冬藏，四者不失时，故五谷不绝。",
-        source: "《荀子·王制》",
-        body: "丁壮都在堤上，田里只剩妇人孩子，赤脚在泥里插秧。老农说：『误了这一季，冬天拿什么交租？』",
-        opts: &[
-            fopt("放归一半丁壮", "夫 28，堤 -0.10", Delta { labor: -28.0, dike: -0.10, morale: 5.0, ..Delta::ZERO }, "一半人下了堤，田里的秧直起了腰。", "", &[("农户", 9.0), ("河工", -4.0)]),
-            fopt("以粮雇妇孺代耕", "粮 400", Delta { grain: -400.0, morale: 3.0, ..Delta::ZERO }, "田埂上支起粥棚，插秧的人多了。", "", &[("农户", 5.0)]),
-            fopt("农时误便误了", "不费分文", Delta { morale: -3.0, ..Delta::ZERO }, "堤是守住了，秋后的田是空的。", "", &[("农户", -7.0)]),
-        ],
-    },
-    EventDef {
         id: "ev_new_river",
         kicker: "旧事",
         title: "新堤未实",
@@ -770,7 +757,7 @@ pub static EVENTS: &[EventDef] = &[
         source: "《汉书·沟洫志》",
         body: "新河一夜刷深三尺，紧贴东堤。老河工蹲在堤脚捻了捻土：『新土未实，明年此时，这里必渗。』",
         opts: &[
-            fopt("岁修新堤，夯土加桩", "银 480，夫 24", Delta { silver: -480.0, labor: -24.0, dike: 0.30, morale: 2.0, ..Delta::ZERO }, "夯声从早到晚，新堤矮了半尺，实了三成。", "", &[("河工", 5.0), ("农户", -2.0)]),
+            fopt("岁修新堤，夯土加桩", "银 480，夫 24", Delta { silver: -480.0, labor: -24.0, dike: 0.30, morale: 2.0, ..Delta::ZERO }, "夯声从早到晚。加桩之后又覆上新土，工头来报堤顶加高，值守的人仍要盯新土的渗水。", "", &[("河工", 5.0), ("农户", -2.0)]),
             fopt("开引河分其势", "银 360，夫 20", Delta { silver: -360.0, labor: -20.0, water: -0.35, dike: -0.04, ..Delta::ZERO }, "引河挖通，新河的水分了一股出去。", "", &[("农户", 3.0)]),
             fopt("且看来年", "不费分文", Delta { dike: -0.08, morale: -2.0, ..Delta::ZERO }, "你把这话记在心里，没有写进公文。", "", &[("河工", -4.0)]),
         ],
@@ -784,7 +771,7 @@ pub static EVENTS: &[EventDef] = &[
         body: "你送御史的五百两，被随行书吏记在一本不该留的簿子上。如今簿子到了按察司，来人文质彬彬，只问：『去岁河工一笔，账目不清，大人可还记得？』",
         opts: &[
             fopt("再送三百两，买他闭嘴", "银 300，朝誉 -3", Delta { silver: -300.0, court: -3.0, ..Delta::ZERO }, "第二本簿子也烧了。你开始数自己还有几本。", "", &[("士绅", 2.0)]),
-            fopt("上疏自劾，听候处分", "朝誉 -8，民心 +3", Delta { court: -8.0, morale: 3.0, ..Delta::ZERO }, "你把事情原原本本写上，末了写『臣罪当诛』。城里传开了，百姓说你敢认。", "", &[("士绅", 4.0), ("农户", 2.0)]),
+            fopt("写明实情呈报，等上级查办", "朝誉 -8，民心 +3", Delta { court: -8.0, morale: 3.0, ..Delta::ZERO }, "你将礼银支出和经手人具文报府，请按察司复核。城里传开了，百姓说你敢认。", "", &[("士绅", 4.0), ("农户", 2.0)]),
             fopt("抵死不认", "朝誉 -16，民心 -3", Delta { court: -16.0, morale: -3.0, ..Delta::ZERO }, "你一口咬定账簿是伪造的。按察司的人笑了笑，没有再问。", "", &[("士绅", -6.0), ("商贾", -3.0)]),
         ],
     },
@@ -796,8 +783,8 @@ pub static EVENTS: &[EventDef] = &[
         source: "《礼记·大学》",
         body: "被劝分的几家当夜关了铺子。第二天，城中盐、布、药一齐涨价，连棺木都买不到了。",
         opts: &[
-            fopt("赔礼，许以虚衔", "银 220 · 铺子重开", Delta { silver: -220.0, morale: 2.0, price: -0.04, ..Delta::ZERO }, "匾额与虚衔送过去，铺子开了半边。", "", &[("士绅", 10.0), ("商贾", 3.0), ("流民", -2.0)]),
-            fopt("查其囤积，罚没入官", "银 +400 · 官粮入市", Delta { silver: 400.0, morale: -2.0, price: -0.06, ..Delta::ZERO }, "仓门被撬开，盐包堆到了衙门口。", "", &[("士绅", -9.0), ("商贾", -5.0), ("流民", 6.0)]),
+            fopt("出面赔礼，请商户复市", "银 220 · 铺子重开", Delta { silver: -220.0, morale: 2.0, price: -0.04, ..Delta::ZERO }, "县里出了复市安排的银子，几家店试着开了半天。", "", &[("士绅", 10.0), ("商贾", 3.0), ("流民", -2.0)]),
+            fopt("派人核实囤货，照例收罚银", "银 +400 · 官粮入市", Delta { silver: 400.0, morale: -2.0, price: -0.06, ..Delta::ZERO }, "差役验过仓单，违法货囤按例收罚银四百两；米价回落，主仓并未进粮。", "", &[("士绅", -9.0), ("商贾", -5.0), ("流民", 6.0)]),
             fopt("任其闭市", "不费分文 · 米价更贵", Delta { morale: -4.0, price: 0.08, ..Delta::ZERO }, "街市冷了好些天，米价又往上走。", "", &[("商贾", -4.0), ("流民", -4.0)]),
         ],
     },
@@ -873,8 +860,8 @@ pub static EVENTS: &[EventDef] = &[
             fopt("照单全摊", "银 +1300，民心 -6", Delta { silver: 1300.0, morale: -6.0, court: 6.0, ..Delta::ZERO },
                  "十日内银两凑齐了。师爷说，这是今年最齐的一笔。", "",
                  &[("农户", -12.0), ("流民", -4.0), ("士绅", 3.0)]),
-            fopt("抗单不摊，自筹于商", "银 -300，朝誉 -8", Delta { silver: -300.0, court: -8.0, ..Delta::ZERO },
-                 "单子退了回去。商会的银子先垫上，条件写在另一张纸上。", "",
+            fopt("呈报缓摊，出银请米行垫办", "银 -300，朝誉 -8", Delta { silver: -300.0, court: -8.0, ..Delta::ZERO },
+                 "县里先出三百两，请粮行垫办工料。缓摊的回文送了上去，省里记下这回没按期照办。", "",
                  &[("农户", 8.0), ("商贾", -6.0)]),
             fopt("向富户借银先垫", "银 +600，人情记着", Delta { silver: 600.0, ..Delta::ZERO },
                  "借据按了手印。富户笑着说不要利，你知道那不是真的。", "stand_borrow",
@@ -900,10 +887,10 @@ pub static EVENTS: &[EventDef] = &[
                 &[("士绅", 7.0), ("商贾", 6.0)],
             ),
             fopt(
-                "先还一半，余下秋后",
+                "先还一半，余欠另约日期",
                 "粮 350 · 银 130；人情淡了",
                 Delta { grain: -350.0, silver: -130.0, ..Delta::ZERO },
-                "钱掌柜把借据折起一半：『剩下的一半，秋后再算。』",
+                "钱掌柜把实还的数划去一半，请县里另约余欠何时付。",
                 "",
                 &[("士绅", -2.0), ("商贾", -2.0)],
             ),
@@ -999,7 +986,7 @@ pub static EVENTS: &[EventDef] = &[
                 "开仓平粜，先压米价",
                 "粮 -600；农户、流民归心，商贾离心",
                 Delta { grain: -600.0, morale: 5.0, price: -0.03, ..Delta::ZERO },
-                "仓门一开，牌价落了二钱。钱掌柜把算盘一合，说了句『大人好手笔』。",
+                "官仓平价供米，牌价往下挪了些。钱掌柜合上算盘，说自家的货暂且留着。",
                 "",
                 &[("商贾", -10.0), ("农户", 8.0), ("流民", 5.0)],
             ),
@@ -1007,7 +994,7 @@ pub static EVENTS: &[EventDef] = &[
                 "护住粮行，准其加价",
                 "银 +220；农户、流民离心，民心 -3",
                 Delta { silver: 220.0, morale: -3.0, price: 0.04, ..Delta::ZERO },
-                "新价牌挂稳了。粮行的船连夜卸货，乡下来的车却空着回去。",
+                "商户按约将二百二十两卸运分摊款交入县账，新价牌随即挂出。乡下来的车空着回去。",
                 "",
                 &[("商贾", 9.0), ("农户", -9.0), ("流民", -4.0)],
             ),
@@ -1015,7 +1002,7 @@ pub static EVENTS: &[EventDef] = &[
                 "劝商让利，官补其半",
                 "银 -180；两边各让一步",
                 Delta { silver: -180.0, price: -0.02, ..Delta::ZERO },
-                "县里贴了差价，米价退到六钱五。钱掌柜收了补贴，王里正把押契揣回怀里。",
+                "县里付了一百八十两差价，米价小幅回落。钱掌柜收了补贴，王里正把押契揣回怀里。",
                 "",
                 &[("商贾", 4.0), ("农户", 5.0), ("流民", 2.0)],
             ),
@@ -1068,7 +1055,7 @@ pub fn place(id: &str) -> u8 {
         | "well" | "corpse" | "rumor" | "mold" | "doctor" | "neighbor" | "locust" | "song"
         | "relief_queue" | "relief_wait" | "return_ferry"
         | "merchant" | "farmer_flee" | "merchant_gouge" | "refugee_mob" | "ev_crowded"
-        | "ev_gate_cry" | "ev_farm_widow" | "ev_levied" | "ev_sold_high" => 2,
+        | "ev_gate_cry" | "ev_levied" | "ev_sold_high" => 2,
         "standoff_grain" => 2,
         "standoff_labor" => 0,
         "power_gentry_refugee" => 2,
@@ -1117,8 +1104,8 @@ const D_CENSOR: &[Line] = &[
 ];
 
 const D_COURT: &[Line] = &[
-    ln("来使", "官", "府里让我来催调粮。邻郡的工班等粮开工，请大人说清这趟能装多少，什么时辰起船。"),
-    ln("师爷", "吏", "大人得把缺粮的几处一同报上去。照额装船最快；如果得留粮，咱们要写清是给城里哪几班人吃。"),
+    ln("来使", "官", "邻地工班等着口粮。府文请祥符县照额拨两千石、借八个人，工钱和脚费随文拨六百两。若县里实在抽不开人，公文另准发一千石、补三百两银。"),
+    ln("师爷", "吏", "我把县仓实存和本地堤班的口粮列在一起了。若两种办法都接不住，就把这份账送府，请准缓拨。"),
 ];
 
 const D_GRAIN: &[Line] = &[
@@ -1184,8 +1171,8 @@ const D_RIVER: &[Line] = &[
 ];
 
 const D_TAX: &[Line] = &[
-    ln("使者", "官", "这份催粮文书点了要上运的粮。若本地确留不出来，请报明哪一仓、为何短缺，我照话回府。"),
-    ln("仓吏", "吏", "装上船就要从实存里扣。大人看完今夜口粮和堤工的份，再定能拨多少。"),
+    ln("漕差", "官", "府里转来催漕文书，两千六百石，交漕船运往京仓。县里若拿不出，就把受灾情形和仓里的实数交给我带回府衙。"),
+    ln("仓吏", "吏", "装上船就要从县仓实存里扣。先留出今夜的口粮和堤工的份，大人再看能不能照额交运。"),
 ];
 
 const D_ST_GRAIN: &[Line] = &[
@@ -1340,7 +1327,7 @@ pub fn censor_event() -> &'static EventDef {
     EVENTS.iter().find(|e| e.id == "censor").expect("censor event")
 }
 
-/// 朝誉太响，差事便重：京师来调。
+/// 朝誉太响，差事便重：府衙向祥符催拨。
 pub fn court_call(city: &City, fired: &[&'static str]) -> Option<&'static EventDef> {
     if city.court >= 76.0 && city.day >= 26 && !fired.contains(&"courtcall") {
         return EVENTS.iter().find(|e| e.id == "courtcall");
@@ -1509,6 +1496,9 @@ fn choose_part(city: &mut City, ev: &EventDef, idx: usize, reserved: bool) -> Ms
     city.apply(&d);
     if (ev.id, idx) == ("price", 0) { city.last_granary = city.day; }
     if (ev.id, idx) == ("refugees", 2) { city.record_porridge(); }
+    let scenario_served = city.scenario_porridge
+        && matches!((ev.id, idx), ("standoff_grain", 1) | ("kitchens", 0 | 1));
+    if scenario_served { city.record_porridge(); }
     for (name, v) in o.fac {
         city.shift_fac(name, *v);
         city.remember(name, *v);
@@ -1550,7 +1540,7 @@ fn choose_part(city: &mut City, ev: &EventDef, idx: usize, reserved: bool) -> Ms
         "supply_boat" | "supply_paid" => city.bundles = city.bundles.saturating_add(4),
         "standdown_line" => city.standdown = 3,
         "xiangfu_cash" => {
-            let (gain, msg) = if city.price < 0.65 && city.flood <= 0.0 {
+            let (gain, msg) = if city.indemnity_buys_rice() {
                 (7.0, "埠上有米，市路也通了。裴婆婆把银称过，孙禾提着米陪她回去。")
             } else {
                 (-3.0, "傍晚，裴婆婆又回来了。她把碎银包得好好的，一钱也没使出去。")
@@ -1608,15 +1598,8 @@ fn choose_part(city: &mut City, ev: &EventDef, idx: usize, reserved: bool) -> Ms
         "stand_open" => city.mark("ev_sold_high", 6),
         "stand_levy" => city.mark("ev_levied", 8),
         "stand_borrow" => city.mark("ev_levied", 10),
-        "drafted_all" => {
-            city.drafted_all = true;
-            city.mark("ev_farm_widow", 4);
-        }
         "sold_high" => {
             city.mark("ev_sold_high", 2);
-        }
-        "new_river" => {
-            city.mark("ev_new_river", 6);
         }
         "audit_report" => {
             city.audit_day = city.day + 26;
@@ -1635,6 +1618,10 @@ fn choose_part(city: &mut City, ev: &EventDef, idx: usize, reserved: bool) -> Ms
     }
     if ev.id == "ev_bribe" {
         city.bribe = false;
+    }
+    if scenario_served {
+        return Msg::new(Kind::Info, format!("{} 今日起的三日记作赈食救急，至第 {} 日起失效。市面可卖的粮仍要另补。",
+            o.result, city.porridge_relief_ends()));
     }
     Msg::new(Kind::Info, o.result)
 }
@@ -1658,21 +1645,25 @@ pub fn faction_event(city: &City, fired: &[&'static str]) -> Option<&'static Eve
 }
 
 /// 一方势盛、一方受压，会自己生事。不是玩家按了按钮，而是势力之间的账。
+pub fn first_power_day(city: &City) -> u32 { 12.max(city.polity.power_due) }
+
 pub fn power_event(city: &City, fired: &[&'static str]) -> Option<&'static EventDef> {
-    if city.day < 12 || city.day < city.polity.power_due {
+    if city.day < first_power_day(city) {
         return None;
     }
     let (strong, weak, _) = city.power_pair()?;
+    let event = power_story(strong, weak)?;
+    (!fired.contains(&event.id)).then_some(event)
+}
+
+pub fn power_story(strong: usize, weak: usize) -> Option<&'static EventDef> {
     let id = match (strong, weak) {
         (0, 3) => "power_gentry_refugee",
         (2, 1) => "power_merchant_farmer",
         (4, 0) => "power_labor_gentry",
         _ => return None,
     };
-    if fired.contains(&id) {
-        return None;
-    }
-    EVENTS.iter().find(|e| e.id == id)
+    find(id)
 }
 
 /// 旧事未了：先前的选择，下一日来讨债。

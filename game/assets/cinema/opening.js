@@ -89,7 +89,7 @@ function soundscape(muted) {
   let closed = false;
   const voice = {};
   for (const name of ["order", "wake", "regret"]) {
-    fetch(asset(`${name}.wav`))
+    fetch(asset(`${name}.mp3`))
       .then((response) => response.arrayBuffer())
       .then((bytes) => closed ? null : audio.decodeAudioData(bytes))
       .then((buffer) => { if (buffer) voice[name] = buffer; })

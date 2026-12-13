@@ -49,6 +49,57 @@ impl Subject {
 #[derive(Clone, Copy)]
 pub struct Plate(pub Subject, pub &'static str);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CardStyle { Field, Papers, Voices, Chapter }
+
+const FIELD_EVENTS: &[&str] = &[
+    "xiangfu_gate", "peak1", "peak2", "piping", "crack", "river", "well", "corpse",
+    "ev_gate_cry", "ev_new_river", "kitchens", "bandits", "return_ferry", "shared_ferry",
+];
+const PAPER_EVENTS: &[&str] = &[
+    "censor", "estimate", "estimate_copy", "estimate_debt", "estimate_village", "tickets",
+    "tickets_join", "tickets_provisional", "tickets_missing", "audit_clear", "audit_debt",
+    "audit_paid", "audit_village", "courtcall", "tax", "riot", "xiangfu_names", "xiangfu_grain",
+    "review", "review_reopen", "review_check", "return_check", "ev_bribe", "ev_favor_debt",
+];
+const CHAPTER_EVENTS: &[&str] = &["opening", "strategy_briefing", "last", "court_session", "xiangfu_reports", "restart_land"];
+const FIELD_CASES: &[usize] = &[1, 3, 4, 5, 6, 9, 19, 20, 21, 29, 31, 33];
+const PAPER_CASES: &[usize] = &[2, 8, 10, 12, 14, 22, 24, 27, 28, 30, 34];
+const CHAPTER_CASES: &[usize] = &[32];
+
+impl CardStyle {
+    pub fn event(id: &str) -> Self {
+        if FIELD_EVENTS.contains(&id) { Self::Field }
+        else if PAPER_EVENTS.contains(&id) { Self::Papers }
+        else if CHAPTER_EVENTS.contains(&id) { Self::Chapter }
+        else { Self::Voices }
+    }
+
+    pub fn county(id: usize) -> Self {
+        if FIELD_CASES.contains(&id) { Self::Field }
+        else if PAPER_CASES.contains(&id) { Self::Papers }
+        else if CHAPTER_CASES.contains(&id) { Self::Chapter }
+        else { Self::Voices }
+    }
+
+    pub fn rhythm(self) -> &'static str {
+        match self { Self::Field => "response", Self::Papers => "audit", Self::Voices => "note", Self::Chapter => "chapter" }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self { Self::Field => "现场勘看", Self::Papers => "文书核对", Self::Voices => "听取陈述", Self::Chapter => "全城决策" }
+    }
+
+    pub fn cue(self) -> &'static str {
+        match self {
+            Self::Field => "先看人、来水和可走的路",
+            Self::Papers => "先看写了什么，再核现场和实收",
+            Self::Voices => "先听谁在求助、谁能出力",
+            Self::Chapter => "把几处来报放在一起看",
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity { Urgent, Important, Routine }
 
@@ -113,7 +164,7 @@ pub fn event(id: &str) -> Plate {
         "refugees" => (Relief, "邻县来的候安置户"),
         "plague" => (Health, "城内病坊与药碗"),
         "tax" => (Boat, "等着装船的漕粮"),
-        "courtcall" => (Papers, "未署名的京师调粮信"),
+        "courtcall" => (Papers, "开封府催拨河工粮的来文"),
         "censor" => (Papers, "御史要看的河工文册"),
         "peak1" => (Wall, "浑水直冲西北城墙脚"),
         "riot" => (Relief, "门板背面的三个棚号"),
@@ -147,7 +198,6 @@ pub fn event(id: &str) -> Plate {
         "labor_strike" => (River, "无人接班的堤与锹"),
         "ev_crowded" => (Relief, "挤满的安置棚"),
         "ev_gate_cry" => (Gate, "断路后仍有人候船的南门"),
-        "ev_farm_widow" => (Field, "只剩妇人撑持的田"),
         "ev_new_river" => (River, "新筑堤上未压实的土"),
         "ev_bribe" => (Papers, "程仪牵出的账目"),
         "ev_levied" => (Market, "摊派后关上的铺门"),
@@ -439,6 +489,20 @@ pub fn result_tiles(changes: &[(&str, String)]) -> String {
     tiles
 }
 
+pub fn story_trail(trail: crate::story::threads::Trail) -> String {
+    scene_sequence(trail[0], Some(trail[1]), trail[2])
+}
+
+pub fn scene_sequence(setup: &str, previous: Option<&str>, action: &str) -> String {
+    let entries = [("缘起", Some(setup)), ("前案留下", previous), ("眼下要办", Some(action))];
+    let steps = entries.into_iter().filter_map(|(label, text)| text.map(|text| (label, text)))
+        .map(|(label, text)| format!(
+            r#"<li><span class="trail-milestone" aria-hidden="true"></span><small>{label}</small><p>{}</p></li>"#,
+            crate::mechanism_links::escape(text)
+        )).collect::<String>();
+    format!(r#"<ol class="story-trail" aria-label="本案前因与眼下的事">{steps}</ol>"#)
+}
+
 pub fn receipt(item: &Receipt, current: bool, index: usize, evidence: &str) -> String {
     let day = item.time / 24 + 1;
     let hour = item.time % 24;
@@ -450,8 +514,8 @@ pub fn receipt(item: &Receipt, current: bool, index: usize, evidence: &str) -> S
     let source = if item.source.is_empty() { String::new() } else {
         format!("<p class=\"folio-source\">{}</p>", item.source)
     };
-    let link = crate::mechanism_links::title_node(item.title).or_else(|| item.case_id.map(|_| "case"))
-        .map_or_else(String::new, |node| crate::mechanism_links::report_link(node, item.title, &item.note, item.time, node == "clinic", "看这笔回报的机制"));
+    let link = crate::mechanism_links::title_node(item.title)
+        .map_or_else(String::new, |node| crate::mechanism_links::report_link(node, item.title, &item.note, item.time, node == "clinic", "追查这笔变化"));
     format!(
         "<details class=\"folio-receipt\" id=\"folio-entry-{index}\"{}><summary><time>第 {day} 日 · {hour:02}:00</time><strong>{}</strong><em>{}</em></summary><section>{}{choice}{issue}<p>{}</p>{}{link}{source}{evidence}</section></details>",
         if current { " open" } else { "" }, item.title, item.status, picture(item.plate),

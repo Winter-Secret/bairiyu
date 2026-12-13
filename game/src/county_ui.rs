@@ -94,22 +94,24 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
     let actor_role = if repair_estimate { "经手河工文书" } else { person.role };
     let urgent_wall = case.id == 5;
     let wages = case.id == 30;
-    let routine = focus.is_none() && !matches!(case.id, 1 | 32) && !wages;
-    let mode = if focus.is_some() { "response" } else if wages { "audit" } else if routine { "note" } else { "scene" };
+    let style = folio::CardStyle::county(case.id);
+    let routine = style == folio::CardStyle::Voices;
     let hours = due.saturating_sub(watch.time);
     let stamp = folio::case_severity(case.id, hours).stamp();
     let clock = if hours <= 8 { format!("限 {hours} 小时 · {}", due_text(due)) } else { due_text(due) };
     if let Some(panel) = el("county-case") {
-        let _ = panel.set_attribute("data-rhythm", mode);
+        let _ = panel.set_attribute("data-rhythm", style.rhythm());
         let _ = panel.toggle_attribute_with_force("data-first-inspection", first_inspection);
     }
     let mut html = format!(
         "<header class=\"county-heading\"><div><p class=\"case-heading-meta\">{stamp}<span>{}</span><span class=\"county-deadline{}\">{clock}</span></p><h2 id=\"county-title\">{}</h2>\
-         <button type=\"button\" class=\"gloss-link glossary-launch\" data-gloss-case=\"E{:02}\" data-gloss-launch aria-haspopup=\"dialog\" hidden>星图</button>\
+         <p class=\"story-format\"><strong>{}</strong><span>{}</span></p>\
+         <button type=\"button\" class=\"gloss-link\" data-story-map=\"E{:02}\" aria-haspopup=\"dialog\">前后剧情</button>\
+         <button type=\"button\" class=\"gloss-link glossary-launch\" data-gloss-case=\"E{:02}\" data-gloss-launch aria-haspopup=\"dialog\" hidden>查词</button>\
          </div><button type=\"button\" class=\"county-close\" data-act=\"county-close\" autofocus aria-label=\"返回汛簿\">×</button></header>",
-        PLACES[case.place as usize], if hours <= 8 { " is-close" } else { "" }, case.title, case.id,
+        PLACES[case.place as usize], if hours <= 8 { " is-close" } else { "" }, case.title, style.label(), style.cue(), case.id, case.id,
     );
-    let (scene_class, artwork) = if wages || routine || case.id == 1 {
+    let (scene_class, artwork) = if matches!(style, folio::CardStyle::Papers | folio::CardStyle::Voices) || case.id == 1 {
         ("county-scene county-scene-brief", String::new())
     } else if focus.is_some() {
         ("county-scene county-scene-wall", folio::picture(plate))
@@ -126,7 +128,16 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
         folio::situation(plate, city)
     };
     html.push_str("<div class=\"county-spread\">");
-    let _ = write!(html, "<p class=\"county-setup\">{}</p>", case.notice);
+    if let Some(thread) = crate::story::threads::case(case.id) {
+        let _ = write!(html, "<p class=\"story-thread-label\">{}</p>", thread.name());
+    }
+    let trail = story::threads::case_trail(case.id, story);
+    if let Some(trail) = trail {
+        html.push_str(&folio::story_trail(trail));
+    } else {
+        let previous = story::threads::case_context(case.id, story);
+        html.push_str(&folio::scene_sequence(case.notice, previous.as_deref(), crate::scene_briefs::county_decision(case.id)));
+    }
     if let Some(items) = focus {
         html.push_str("<dl class=\"county-response-focus\">");
         for (label, fact) in items {
@@ -182,7 +193,7 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
     if seen {
         let _ = write!(html, "<p class=\"county-finding\"><strong>{}</strong>{}</p>", case.exhibit, case.finding);
     } else {
-        let prompt = if wages { "逐联核对" } else { "查看现场" };
+        let prompt = if wages { "逐联核对" } else if case.id == 12 { "核对旧票与新名册" } else { "查看现场" };
         let _ = write!(html, "<button type=\"button\" id=\"county-inspect\" data-act=\"county-inspect\" data-i=\"{}\">{} <span>{prompt}</span></button>", case.id, case.exhibit);
     }
     if !case.map.is_empty() {
@@ -203,7 +214,8 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
     html.push_str("</div>");
 
     if let Some(items) = crate::scene_briefs::county_exhibits(case.id) {
-        html.push_str(&folio::work_papers("本案单据和标记", items));
+        let label = if case.id == 12 { "旧领粥票与高地名册" } else { "本案单据和标记" };
+        html.push_str(&folio::work_papers(label, items));
     }
 
     let mut context = Vec::new();
@@ -213,13 +225,19 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
     }
     if matches!(case.id, 6 | 9 | 19 | 21 | 22 | 31) && story.route { context.push("已验过的回航线可供这趟用。"); }
     if matches!(case.id, 6 | 9 | 19 | 21 | 22 | 31) && !story.route { context.push("返航待核，渡船当前多留一小时。"); }
-    if case.id == 17 { context.push(if story.registered { "赈册已补借居地，本次可直接查访。" } else { "借居地还不全，查访多耗一小时。" }); }
+    if case.id == 29 {
+        context.push(if city.breach == 0 { "本局未发生决口。此次核对现有堤段和沿线备料。" }
+            else if city.mouth >= 3 { "本局已有过决口，口门已合龙；这次核交已完和余下的河工。" }
+            else { "本局仍有未合龙的口门。此案只核交，不会自动完成合龙。" });
+    }
     if matches!(case.id, 11 | 21 | 25 | 30) && story.arrears() { context.push("已有一笔欠款挂账，协守或临拨不冲销旧欠。"); }
     if !context.is_empty() { let _ = write!(html, "<p class=\"county-context\">{}</p>", context.join("　")); }
 
     let orders_title = if focus.is_some() { "现在如何处置" } else if wages { "这笔工钱如何处理" } else if repair_estimate { "东堤今天先办哪件事" } else { "批示" };
     let _ = write!(html, "<section class=\"county-orders\" aria-labelledby=\"county-options-title\"><h3 id=\"county-options-title\">{orders_title}</h3>");
-    let _ = write!(html, r#"<p class="case-decision">{}</p>"#, crate::scene_briefs::county_decision(case.id));
+    if trail.is_some() {
+        let _ = write!(html, r#"<p class="case-decision">{}</p>"#, crate::scene_briefs::county_decision(case.id));
+    }
     let promised = crate::scene_briefs::county_actions(case.id);
     for (index, order) in case.options.iter().enumerate() {
         let lack = story.lack(case, index, city, watch);
@@ -234,7 +252,17 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
         } else {
             String::new()
         };
-        let effect = format!(r#"<span class="county-option-effect">{}</span>{metrics}"#, promised[index]);
+        let action = if story.pay_already_settled(case, order) {
+            if case.id == 21 { "已查明船脚没有旧欠。核单并留急舟，县库无需再支银。" }
+            else { "县案工钱册没有待兑旧欠。这次只核对原批文和收条，县库无需再支银。" }
+        } else {
+            promised[index]
+        };
+        let reason = crate::story::threads::case_choice(case.id, index)
+            .map_or_else(String::new, |text| format!(r#"<span class="decision-reason">{text}</span>"#));
+        let relief = crate::story::threads::shelter_or_meals(story, order)
+            .map_or_else(String::new, |text| format!(r#"<span class="county-outcome-size">{text}</span>"#));
+        let effect = format!(r#"<span class="county-option-effect">{action}</span>{reason}{relief}{metrics}"#);
         let _ = write!(html, "<button type=\"button\" data-act=\"county-choose\" data-id=\"{}\" data-i=\"{index}\"{}><strong>{}</strong><small>{}</small>{effect}{}</button>",
             case.id, if lack.is_some() { " disabled" } else { "" }, order.label, costs,
             lack.map_or_else(String::new, |reason| format!("<em>{reason}</em>")),
@@ -328,9 +356,9 @@ fn piece(record: &archives::Record) -> String {
 fn citation_html(case: &Case) -> String {
     let records = archives::cited_in(case.source.label);
     let mut html = format!(
-        "<details class=\"county-citation\"><summary>史料折页 · 事件卡 E{0:02}</summary>\
-         <p class=\"cite-card\">E{0:02}《{1}》的证物和批示属于游戏改编。展开史料志可核对本案取材、出处与证据边界。</p>\
-         <button type=\"button\" class=\"county-archive cite-catalog\" data-archive=\"E{0:02}\">在史料志读本案</button>",
+        "<details class=\"county-citation\"><summary>本案取材与改编</summary>\
+         <p class=\"cite-card\">E{0:02}《{1}》的证物和批示属于游戏改编。事件卡会列出本案所参照的史料及其证据边界。</p>\
+         <button type=\"button\" class=\"county-archive cite-catalog\" data-archive=\"E{0:02}\">读游戏事件卡 · E{0:02}</button>",
         case.id, case.title,
     );
     for id in case.source.label.split(|c: char| !c.is_ascii_alphanumeric()) {

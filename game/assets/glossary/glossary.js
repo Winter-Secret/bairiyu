@@ -1,6 +1,6 @@
-import { edges, groups, pathsByCase, pathsByScene, routes, terms } from './terms.js';
-import { termEvidence } from '../archives/catalog.js';
-import { events, records } from '../archives/catalog-data.js';
+import { edges, glossaryNames as aliases, groups, pathsByCase, pathsByScene, routes, terms } from './terms.js';
+import { events } from '../archives/catalog-data.js';
+import { auditedSources, auditedTerms, records } from '../archives/source-index.js';
 import { openInterfaceTour } from '../guide/interface.js';
 
 const dialog = document.getElementById('glossary');
@@ -48,8 +48,6 @@ const byGroup = new Map(groups.map(group => [group.id, group]));
 const byRoute = new Map(routes.map(route => [route.id, route]));
 const byEvidence = new Map(records.map(record => [record.id, record]));
 const byCase = new Map(events.map(entry => [entry.id, entry]));
-const aliases = new Map(terms.flatMap(term =>
-  [term.name, ...term.aliases].map(word => [word, term.name])));
 const wordPattern = new RegExp(
   [...aliases.keys()].sort((a, b) => b.length - a.length)
     .map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
@@ -335,28 +333,59 @@ function evidenceLinks(ids) {
   return links;
 }
 
-function routeReading(route) {
-  const source = disclosure('这条线的史料', route.evidence, route.boundary, route.citation);
-  if (route.sources?.length) source.append(evidenceLinks(route.sources));
-  detail.append(source);
-  if (!route.cases?.length && !route.atlas) return;
-  const caseLinks = node('div', 'gloss-case-links');
-  if (route.atlas) {
-    const [id, label] = route.atlas;
-    const button = node('button', 'gloss-chip', label);
-    button.dataset.atlasOpen = id;
-    button.setAttribute('aria-haspopup', 'dialog');
-    caseLinks.append(button);
+function termSources(term) {
+  const { reviews } = auditedTerms[term.name];
+  const result = node('section', 'gloss-term-sources');
+  if (!reviews.length) return result;
+  result.append(node('h4', '', '怎样核对这个词'));
+  const sections = new Map();
+  for (const ref of reviews) {
+    if (!sections.has(ref.role)) {
+      const group = disclosure(ref.role);
+      sections.set(ref.role, group);
+      group.open = sections.size === 1;
+      result.append(group);
+    }
+    const source = auditedSources.get(ref.id);
+    const row = node('div', 'gloss-term-reference');
+    const link = node('button', 'gloss-proof');
+    link.type = 'button';
+    link.dataset.archive = ref.id;
+    link.dataset.archiveTerm = term.name;
+    link.append(node('strong', '', ref.id), node('span', '', source.title));
+    row.append(link, node('small', 'gloss-review-stamp', source.materialLabel), node('p', 'gloss-muted', ref.note));
+    sections.get(ref.role).append(row);
   }
+  return result;
+}
+
+function routeReading(route) {
+  const cases = node('section', 'gloss-route-stories');
+  const caseLinks = node('div', 'gloss-case-links');
   for (const id of route.cases ?? []) {
     const entry = byCase.get(id);
     if (!entry) continue;
     const button = node('button', 'gloss-chip', entry.name);
+    button.type = 'button';
     button.dataset.archive = id;
-    button.setAttribute('aria-label', '读案情「' + entry.name + '」');
+    button.setAttribute('aria-label', '读游戏剧情「' + entry.name + '」');
     caseLinks.append(button);
   }
-  detail.append(caseLinks);
+  if (caseLinks.childElementCount) {
+    cases.append(node('h4', '', '相关游戏剧情'), caseLinks);
+    detail.append(cases);
+  }
+  if (route.atlas) {
+    const [id, label] = route.atlas;
+    const button = node('button', 'gloss-chip', label);
+    button.type = 'button';
+    button.dataset.atlasOpen = id;
+    button.setAttribute('aria-haspopup', 'dialog');
+    detail.append(button);
+  }
+  const source = disclosure('取材史料与改编说明', route.evidence, route.boundary, route.citation);
+  if (route.sources?.length) source.append(evidenceLinks(route.sources));
+  detail.append(source);
 }
 
 function renderDetail() {
@@ -375,6 +404,7 @@ function renderDetail() {
   detail.append(heading);
   const status = encountered.has(selected) ? '游戏中遇见' : '';
   detail.append(node('p', 'gloss-muted gloss-reading', [term.pronunciation, group.title, status].filter(Boolean).join(' · ')));
+  detail.append(node('p', 'gloss-review-stamp', auditedTerms[term.name].status));
   detail.append(node('p', '', term.meaning));
   const mechanism = relatedMechanism.get(term.name);
   if (mechanism) {
@@ -399,13 +429,7 @@ function renderDetail() {
     example.append(node('h4', '', '在游戏里'), node('p', '', term.inGame));
     detail.append(example);
   }
-  const ids = termEvidence[term.name] || [];
-  if (ids.length) {
-    const reading = node('section');
-    reading.append(node('h4', '', '到史料志核对'));
-    reading.append(evidenceLinks(ids));
-    detail.append(reading);
-  }
+  detail.append(termSources(term));
   const connected = activeRoute ? [] : edges.filter(edge => edge[0] === selected || edge[1] === selected);
   if (connected.length) {
     const section = node('section');
@@ -419,9 +443,9 @@ function renderDetail() {
     section.append(list);
     detail.append(section);
   }
-  const source = disclosure('词条出处', term.source.citation, term.source.workbook);
+  const source = disclosure('原登记出处', term.source.citation, term.source.workbook);
   if (term.source.url) {
-    const link = node('a', 'gloss-source-link', '查看出处原文');
+    const link = node('a', 'gloss-source-link', '打开原登记链接');
     link.href = term.source.url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
@@ -506,9 +530,11 @@ function select(name, focusDetail = false, scrollDetail = true) {
 }
 
 function openMap(trigger, name = '', routeId = '') {
+  const termName = aliases.get(name);
+  if (name && !termName && !byRoute.has(routeId)) return;
   if (!dialog.open) {
     openingControl = trigger;
-    openingScope = trigger?.closest('dialog, #modal, #order-glossary, #orders, #log, #stats, #personal-board, #gate-operation, #campaign-risk-list, #river-board');
+    openingScope = trigger?.closest('dialog, #cast-pop, #modal, #order-glossary, #orders, #log, #stats, #personal-board, #gate-operation, #campaign-risk-list, #river-board');
     dialog.querySelector('.gloss-close').textContent = trigger?.id === 'glossary-launch' ? '回到游戏' : '返回原处';
   }
   for (const id of ['auto-time', 'gate-flow']) {
@@ -522,10 +548,10 @@ function openMap(trigger, name = '', routeId = '') {
   activeGroup = 'all';
   query.value = '';
   nearby = !activeRoute;
-  selected = activeRoute?.terms[0] || (byName.has(name) && name) || [...encountered].at(-1) || '志桩';
+  selected = activeRoute?.terms[0] || termName || [...encountered].at(-1) || '志桩';
   if (!dialog.open) dialog.showModal();
   if (activeRoute) select(selected, false, false);
-  else if (name) select(name, true);
+  else if (termName) select(termName, true);
   else refresh();
 }
 
@@ -567,11 +593,12 @@ function openNote(trigger, name) {
   context.textContent = term.inGame;
   context.hidden = !term.inGame;
   noteLocation.hidden = !locations.has(name);
-  const evidenceId = termEvidence[name]?.[0];
-  noteEvidence.hidden = !evidenceId;
-  if (evidenceId) {
-    noteEvidence.dataset.archive = evidenceId;
-    noteEvidence.textContent = '查史料 · ' + evidenceId;
+  const ref = auditedTerms[name]?.reviews[0];
+  noteEvidence.hidden = !ref;
+  if (ref) {
+    noteEvidence.dataset.archive = ref.id;
+    noteEvidence.dataset.archiveTerm = name;
+    noteEvidence.textContent = ref.role === '释义依据' ? '查释义出处' : ref.role === '原文用例' ? '看原文用例' : '查史料背景';
   }
   note.querySelector('[data-gloss-expand]').textContent = '看星图';
   const anchor = trigger.getBoundingClientRect();
@@ -746,16 +773,16 @@ function annotate(root) {
 
 const annotatedRoots = [
   '#m-kicker', '#m-body', '#m-dlg p', '#m-dlg .who', '#m-dlg .cast-role', '#m-dlg .cast-line',
-  '#m-stage', '#m-documents dd', '#m-brief', '#log .report-copy', '#pcr-sub', '#river-signal',
+  '#m-documents dd', '#m-brief', '#log .report-copy', '#pcr-sub', '#river-signal',
   '#mouth-state', '#mouth-guide', '#stats .stat', '#stats .market p', '#stats .ultimatum', '#stats .livelihood-reading small',
   '#roll-to', '#orders :is(.dispatch-context, .dispatch-effect, .dispatch-warning, .nb-river-intro p, .nb-card p)',
-  '#order-draft-title', '#weather', '#accounts-tax-summary p', '#accounts-entries li p', '#campaign-risk-list li p',
+  '#order-draft-title', '#weather', '#accounts-tax-summary p', '#accounts-entries li p',
   '#personal-note', '#gate-report', '#gate-help', '#mechanism-origin-note', '#mechanism-reading-note',
   '#mechanism-rule', '#mechanism-action', '#mechanism-action-list li span', '#verification-trial-next',
 ].join(', ');
-const countyTerms = '.county-setup, .county-scene blockquote p, .county-finding, .case-decision, .county-work-papers dd, .folio-receipt section p';
+const countyTerms = '.county-setup, .story-thread-context, .county-scene blockquote p, .county-finding, .case-decision, .county-work-papers dd, .folio-receipt section p';
 const watchedRoots = [...document.querySelectorAll(
-  '#m-kicker, #m-title, #m-stage, #m-documents, #m-body, #m-brief, #m-dlg, #m-opts, #log, #pcr-sub, #river-signal, #mouth-state, #mouth-guide, #stats, #roll-to, #orders, #weather, #accounts-tax-summary, #accounts-entries, #campaign-risk-list, #personal-note, #gate-report, #handbook-mechanisms, #verification-trial-next')];
+  '#m-kicker, #m-title, #m-story-trail, #m-documents, #m-body, #m-brief, #m-dlg, #m-opts, #log, #pcr-sub, #river-signal, #mouth-state, #mouth-guide, #stats, #roll-to, #orders, #weather, #accounts-tax-summary, #accounts-entries, #personal-note, #gate-report, #handbook-mechanisms, #verification-trial-next')];
 const observer = new MutationObserver(updateTerms);
 
 function surfaceTerms(container, names) {
@@ -786,7 +813,7 @@ function updateTerms() {
     if (countyLink) setScenePath(countyLink, pathsByCase.get(countyLink.dataset.glossCase));
     for (const root of document.querySelectorAll(annotatedRoots)) annotate(root);
     const countyText = countyCase.open
-      ? [...countyCase.querySelectorAll(countyTerms)].map(root => root.textContent).join('\n') : '';
+      ? [...countyCase.querySelectorAll(countyTerms + ', .story-trail li p')].map(root => root.textContent).join('\n') : '';
     if (countyCase.open) for (const root of countyCase.querySelectorAll(countyTerms)) annotate(root);
     const countyOrders = countyCase.open && countyCase.querySelector('.county-orders');
     if (countyOrders) {
@@ -824,8 +851,8 @@ function updateTerms() {
       orderSignature = currentOrder;
       names.push(...findTerms(currentOrder));
     }
-    const sceneText = sceneVisible ? [...scene.querySelectorAll('#m-kicker, #m-title, #m-stage, #m-body, #m-dlg .dlg:not(.past) p, #m-documents dd, #m-brief, #m-opts')]
-      .filter(element => !element.closest('.hidden')).map(element => element.textContent).join('\n') : '';
+    const sceneText = sceneVisible ? [...scene.querySelectorAll('#m-kicker, #m-title, #m-story-trail, #m-body, #m-dlg .dlg:not(.past) p, #m-documents dd, #m-brief, #m-opts')]
+      .filter(element => !element.closest('.hidden, [hidden]')).map(element => element.textContent).join('\n') : '';
     if (sceneText !== sceneSignature) {
       sceneSignature = sceneText;
       names.push(...findTerms(sceneText));
