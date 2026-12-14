@@ -113,8 +113,6 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
     );
     let (scene_class, artwork) = if matches!(style, folio::CardStyle::Papers | folio::CardStyle::Voices) || case.id == 1 {
         ("county-scene county-scene-brief", String::new())
-    } else if focus.is_some() {
-        ("county-scene county-scene-wall", folio::picture(plate))
     } else {
         ("county-scene", folio::picture(plate))
     };
@@ -128,6 +126,7 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
         folio::situation(plate, city)
     };
     html.push_str("<div class=\"county-spread\">");
+    html.push_str("<div class=\"case-context-strip\">");
     if let Some(thread) = crate::story::threads::case(case.id) {
         let _ = write!(html, "<p class=\"story-thread-label\">{}</p>", thread.name());
     }
@@ -145,7 +144,7 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
         }
         html.push_str("</dl>");
     }
-    html.push_str("<div class=\"county-report\">");
+    html.push_str("</div><div class=\"county-report\">");
     if wages {
         html.push_str(r#"<figure class="wage-exhibits">
           <figcaption>案上两联 <small>剧情道具</small></figcaption>
@@ -162,6 +161,14 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
           </div>
         </figure>"#);
     }
+    if case.id == 1 {
+        html.push_str(r#"<figure class="stake-plate"><img src="./assets/art/broken-stakes.webp" alt="堤脚边，两截短桩断在回水里，右边高桩系着麻绳。">
+            <button type="button" style="--stake-x:37%;--stake-y:50%" data-act="county-inspect" data-i="1" aria-label="照看左侧断桩"></button>
+            <button type="button" style="--stake-x:49%;--stake-y:48%" data-act="county-inspect" data-i="1" aria-label="照看中间断桩"></button>
+            <button type="button" style="--stake-x:60%;--stake-y:46%" data-act="county-inspect" data-i="1" aria-label="照看系绳的标桩"></button>
+            <figcaption>水边两处断口 · 右边的桩还挂着标记旧岸沿的绳</figcaption></figure>"#);
+    }
+    if first_inspection { html.push_str("<div class=\"stake-reading\">"); }
     if routine {
         let _ = write!(html, "<div class=\"county-note-strip\">{}", folio::picture(plate));
     }
@@ -171,23 +178,17 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
     if !routine && !readings.is_empty() {
         let _ = write!(html, "<div class=\"county-readings\">{readings}</div>");
     }
-    if case.id == 1 {
-        html.push_str(r#"<figure class="stake-plate"><img src="./assets/art/broken-stakes.webp" alt="堤脚边，两截短桩断在回水里，右边高桩系着麻绳。">
-            <button type="button" style="--stake-x:37%;--stake-y:50%" data-act="county-inspect" data-i="1" aria-label="照看左侧断桩"></button>
-            <button type="button" style="--stake-x:49%;--stake-y:48%" data-act="county-inspect" data-i="1" aria-label="照看中间断桩"></button>
-            <button type="button" style="--stake-x:60%;--stake-y:46%" data-act="county-inspect" data-i="1" aria-label="照看系绳的标桩"></button>
-            <figcaption>水边两处断口 · 右边的桩还挂着标记旧岸沿的绳</figcaption></figure>"#);
-    }
     if first_inspection {
         html.push_str("<button type=\"button\" id=\"county-inspect\" class=\"stake-inspect\" data-act=\"county-inspect\" data-i=\"1\">对照断桩与旧绳</button>");
         html.push_str(&citation_html(case));
-        html.push_str("</div></div>");
+        html.push_str("</div></div></div>");
         set_html("county-case", &html);
         dialog("showModal");
-        if let Some(control) = el("county-inspect").and_then(|button| button.dyn_into::<web_sys::HtmlElement>().ok()) {
-            let _ = control.focus();
-        }
         return;
+    }
+    if let Some(items) = crate::scene_briefs::county_exhibits(case.id) {
+        let label = if case.id == 12 { "旧领粥票与高地名册" } else { "本案单据和标记" };
+        html.push_str(&folio::work_papers(label, items));
     }
     html.push_str("</div><div class=\"county-ruling\"><div class=\"county-evidence\">");
     if seen {
@@ -212,11 +213,6 @@ pub fn scene(story: &Story, case: &Case, city: &City, watch: &Watch) {
         let _ = write!(html, "<button type=\"button\" class=\"county-map\" data-atlas-open=\"{topic}\" aria-haspopup=\"dialog\">{preview}<span>{name} ↗<small>{hint}</small></span></button>");
     }
     html.push_str("</div>");
-
-    if let Some(items) = crate::scene_briefs::county_exhibits(case.id) {
-        let label = if case.id == 12 { "旧领粥票与高地名册" } else { "本案单据和标记" };
-        html.push_str(&folio::work_papers(label, items));
-    }
 
     let mut context = Vec::new();
     if repair_estimate {

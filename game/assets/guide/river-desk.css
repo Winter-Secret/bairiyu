@@ -416,18 +416,7 @@
   grid-template: "guide orders" auto "scene orders" minmax(0, 1fr) / minmax(0, 1fr) minmax(285px, 40%);
 }
 
-#county-case[data-first-inspection] { width: min(900px, calc(100% - 24px)); }
 #county-case[data-first-inspection]::backdrop { background: #131c18e6; }
-#county-case[data-first-inspection] .county-report {
-  display: grid;
-  grid-template-columns: minmax(0, .78fr) minmax(0, 1.6fr);
-  gap: 10px 15px;
-  align-items: start;
-}
-#county-case[data-first-inspection] .county-scene-brief { grid-column: 1; grid-template-columns: 1fr; padding: 14px; }
-#county-case[data-first-inspection] .stake-plate { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
-#county-case[data-first-inspection] :is(.stake-inspect, .county-citation) { grid-column: 1; margin: 0; }
-#county-case[data-first-inspection] .stake-plate img { display: block; width: 100%; height: auto; }
 
 @media (min-width: 901px) and (max-height: 760px) {
   #stage #river-board .river-plate { max-height: 39vh; }
@@ -455,11 +444,6 @@
   #ui[data-desk-intro="river"] #main:not(:has(#right .dispatch-draft)) {
     grid-template: "guide" auto "scene" auto / minmax(0,1fr);
   }
-}
-@media (max-width: 650px) {
-  #county-case[data-first-inspection] .county-report { grid-template-columns: minmax(0, 1fr); }
-  #county-case[data-first-inspection] .county-scene-brief { grid-template-columns: auto minmax(0, 1fr); }
-  #county-case[data-first-inspection] .stake-plate { grid-area: auto; }
 }
 @media (max-width: 570px) {
   .river-readout { padding: 5px; font-size: 11px; }

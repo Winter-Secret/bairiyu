@@ -132,16 +132,17 @@
   align-items: baseline;
   gap: 2px 11px;
   padding: 7px 10px;
-  color: #f5ecd6;
-  background: #354333;
-  border: 1px solid #687453;
+  color: #2b362c;
+  background: #f0e7cf;
+  border: 1px solid #a29472;
   border-radius: 3px;
   font: inherit;
   cursor: pointer;
   text-align: left;
 }
-.county-orders > button[data-act="county-choose"]:hover:not(:disabled) { background: #465842; }
-.county-orders small { color: #e7dac2; font-size: 11px; }
+.county-orders > button[data-act="county-choose"]:hover:not(:disabled),
+.county-orders > button[data-act="county-choose"]:focus-visible:not(:disabled) { background: #fbf2d9; }
+.county-orders small { color: #584d38; font-size: 12px; }
 .county-orders > button[data-act="county-choose"]:disabled { background: #e1d6bd; border-color: #ad9e7d; color: #5e5645; cursor: default; }
 .county-orders > button[data-act="county-choose"]:disabled small { color: #5b5343; }
 .county-orders em { grid-column: 1 / -1; font-size: 11px; font-style: normal; color: #793f30; }

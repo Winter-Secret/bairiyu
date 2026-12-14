@@ -860,19 +860,23 @@
   <div id="modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="m-title">
     <div class="card">
       <header class="event-heading">
-        <div class="gloss-event-head">
+        <div class="event-title-group">
           <div class="kicker case-heading-meta"><span id="m-seal"></span><span id="m-kicker"></span></div>
-          <div class="event-tools">
-            <button id="event-story-map" type="button" class="gloss-link" data-story-map="" aria-haspopup="dialog">前后剧情</button>
-            <button type="button" id="event-glossary-launch" class="gloss-link glossary-launch" data-gloss-launch aria-haspopup="dialog">查词</button>
-            <button type="button" id="river-decision-help" class="gloss-chip hidden" data-tour-open="river-choice" aria-haspopup="dialog">怎么看三条河路</button>
-            <button type="button" id="strategy-close" class="hidden" data-act="strategy-close">暂不定，回去办差</button>
-          </div>
+          <h3 id="m-title"></h3>
+          <p class="story-format"><strong id="m-style-name"></strong><span id="m-style-cue"></span></p>
         </div>
-        <h3 id="m-title"></h3>
-        <p class="story-format"><strong id="m-style-name"></strong><span id="m-style-cue"></span></p>
+        <div class="event-tools">
+          <button id="event-story-map" type="button" class="gloss-link" data-story-map="" aria-haspopup="dialog">前后剧情</button>
+          <button type="button" id="event-glossary-launch" class="gloss-link glossary-launch" data-gloss-launch aria-haspopup="dialog">查词</button>
+          <button type="button" id="river-decision-help" class="gloss-chip hidden" data-tour-open="river-choice" aria-haspopup="dialog">怎么看三条河路</button>
+          <button type="button" id="strategy-close" class="hidden" data-act="strategy-close">暂不定，回去办差</button>
+        </div>
       </header>
       <div class="event-spread">
+        <div class="case-context-strip">
+          <p class="story-thread-label hidden" id="m-thread"></p>
+          <div id="m-story-trail" hidden></div>
+        </div>
         <div class="event-plates">
           <div id="m-folio"></div>
           <div id="m-atlas" class="hidden"></div>
@@ -882,8 +886,6 @@
           </details>
         </div>
         <div class="event-reading">
-          <p class="story-thread-label hidden" id="m-thread"></p>
-          <div id="m-story-trail" hidden></div>
           <div id="m-documents" class="hidden"></div>
           <p class="narr" id="m-body"></p>
           <div class="dlgs" id="m-dlg"></div>
