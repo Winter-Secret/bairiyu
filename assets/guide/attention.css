@@ -1,0 +1,197 @@
+#county-board:has(.attention-brief:not([hidden])) { flex-wrap: wrap; }
+#county-board > .attention-brief[hidden] { display: none; }
+#county-leads .county-lead[data-attention-promoted] { display: none; }
+#county-board:has(.attention-brief:not([hidden])):not(:has(.county-lead:not([data-attention-promoted]))) #county-leads { display: none; }
+#county-board:has(.attention-brief:not([hidden])):not(:has(.county-lead:not([data-attention-promoted]))) .attention-brief { order: 1; flex: 1 1 16rem; }
+#county-board .county-shelf { order: 2; }
+#county-board:has(.county-lead:not([data-attention-promoted])) > .attention-brief { order: 3; }
+
+.attention-brief {
+  --attention-ink: #ead3a0;
+  flex: 1 0 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 4px 6px 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--attention-ink) 38%, transparent);
+  border-inline-start: 3px solid var(--attention-ink);
+  border-radius: 3px;
+  background: #2b3025;
+  font-family: var(--sans);
+  box-sizing: border-box;
+}
+
+.attention-brief[data-level="urgent"] { background: #452e27; }
+.attention-brief[data-level="read"] { background: #25372f; }
+.attention-brief > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  color: #f4e6cc;
+  font-size: 12px;
+  line-height: 1.42;
+}
+.attention-brief .attention-tag {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  color: var(--attention-ink);
+  font-weight: 700;
+  font-size: 11px;
+}
+.attention-tag::before,
+button[data-attention-dot]::before {
+  content: "";
+  display: inline-block;
+  width: .46em;
+  height: .46em;
+  flex: none;
+  border-radius: 50%;
+  background: var(--attention-ink, #ead3a0);
+}
+.attention-brief strong { font-size: 13px; }
+.attention-brief .attention-detail { color: #e2d4b9; }
+#county-board .attention-brief button {
+  margin: 0;
+  padding: 5px 10px;
+  min-height: 31px;
+  border: 1px solid color-mix(in srgb, var(--attention-ink) 53%, transparent);
+  border-radius: 3px;
+  background: #1c2620;
+  color: #fff1d6;
+  box-shadow: none;
+  font: 600 12px/1.3 var(--sans);
+  text-align: start;
+}
+#county-board .attention-brief button:hover { background: #424535; }
+#county-board .attention-alternate {
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
+  min-height: 27px;
+  padding: 4px 8px;
+  color: #d4e1c4;
+  background: #344437;
+  font-size: 11px;
+}
+#county-board .attention-alternate[data-level="urgent"] { color: #ffba9d; }
+#county-board .attention-alternate[hidden] { display: none; }
+
+
+.attention-brief[data-level="urgent"], [data-attention-dot="urgent"], [data-attention-focus="urgent"] { --attention-ink: #ff9d87; }
+.attention-brief[data-level="read"], [data-attention-dot="read"], [data-attention-focus="read"] { --attention-ink: #a7dac8; }
+button[data-attention-dot]::before { margin-inline-end: .42em; vertical-align: .13em; }
+#desk-navigation :is(#neighbors-launch, #council-launch)[data-attention-dot]::after { content: none; }
+[data-attention-focus] {
+  outline: 2px solid var(--attention-ink, #ead3a0);
+  outline-offset: 2px;
+}
+button[data-attention-focus]:focus-visible,
+#county-board .attention-brief button:focus-visible {
+  outline: 2px solid #fff3d8;
+  outline-offset: 2px;
+}
+.attention-arrow {
+  display: inline-block;
+  margin-inline-start: .55em;
+  font-family: var(--sans);
+}
+#river-board :is(.bank[data-attention-focus], [data-attention-reveal]),
+.bank-reading-head button[data-attention-focus] {
+  outline: 2px solid var(--attention-ink, #ead3a0);
+  outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .attention-brief > div { align-content: center; }
+  .attention-detail { flex-basis: 100%; }
+  #county-board .attention-brief button { min-height: 40px; max-width: 7em; }
+}
+
+/* Place the warning with the reading; the same ink appears in the desk list. */
+#ui .local-risks { display: flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+#ui .local-risks[hidden] { display: none; }
+#ui .local-risks-inline { display: inline-flex; vertical-align: middle; margin-inline-start: .32rem; }
+#ui .field-supplies .local-risks-inline { display: flex; margin: 3px 0 0; }
+#ui #city-risk-local {
+  grid-column: 1 / -1;
+  padding: 5px 7px;
+  background: #252f28;
+  border: 1px solid #88795266;
+  border-radius: 4px;
+}
+#ui #river-risk-local { margin-block-start: 5px; }
+#ui .local-risk {
+  --risk-ink: #f0d6a1;
+  --risk-paper: #413829;
+  display: inline-flex;
+  align-items: center;
+  gap: .42em;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  margin: 0;
+  padding: 2px 6px 2px 5px;
+  border: 1px solid color-mix(in srgb, var(--risk-ink) 43%, transparent);
+  border-radius: 3px;
+  background: var(--risk-paper);
+  box-shadow: none;
+  color: var(--risk-ink);
+  font: 650 11px/1.35 var(--sans, sans-serif);
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+}
+#ui .local-risk::before { content: ""; width: .42em; height: .42em; background: currentColor; transform: rotate(45deg); flex: none; }
+#ui .local-risk[data-level="urgent"] { --risk-ink: #ffd1bd; --risk-paper: #5b3027; }
+#ui .local-risk:is([data-level="read"], [data-level="opportunity"]) { --risk-ink: #c3dfcb; --risk-paper: #2a4034; }
+#ui #desk-navigation .local-risks { margin-inline: 3px; }
+#ui .field-supplies .local-risk { white-space: normal; }
+#ui #mood .local-risks, #ui #court .local-risks { margin-block: 0; }
+#ui .local-risk:hover { border-color: currentColor; }
+#ui .local-risk:focus-visible { outline: 2px solid #fff4d9; outline-offset: 2px; }
+#ui [data-reading-warning] { text-decoration-color: #dcb47a; }
+#ui .reading-risk {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: .2em;
+  color: #f1ca92;
+  font: 650 11px/1.35 var(--sans);
+  text-decoration: none;
+}
+#ui [data-reading-warning="urgent"] .reading-risk { color: #ffb89c; }
+#risk-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 0 8px; }
+#case-desk #risk-filters button {
+  padding: 3px 7px;
+  min-height: 27px;
+  border: 1px solid #aa986271;
+  border-radius: 3px;
+  background: #252e26;
+  color: #e5d2aa;
+  font: 600 11px/1.35 var(--sans, sans-serif);
+}
+#case-desk #risk-filters button[aria-pressed="true"] { background: #ddc18a; color: #25271e; }
+#campaign-risk-list li[hidden] { display: none; }
+#campaign-risk-list li[data-level="opportunity"] strong { color: #b9d7c3; }
+@media (pointer: coarse) {
+  #ui .local-risk, #case-desk #risk-filters button { min-height: 33px; }
+}
+
+#campaign-risk-list .risk-list-heading { display: flex; gap: 7px; align-items: baseline; }
+#campaign-risk-list .risk-list-seal {
+  flex: none;
+  border: 1px solid #a98b546e;
+  border-radius: 2px;
+  padding: 1px 4px;
+  color: #edd2a0;
+  font: 600 10px/1.45 var(--sans, sans-serif);
+  white-space: nowrap;
+}
+#campaign-risk-list li[data-level="urgent"] .risk-list-seal { color: #ffd1bd; background: #512c24; border-color: #a06853; }
+#campaign-risk-list li[data-level="opportunity"] .risk-list-seal { color: #c1dfca; border-color: #74947b87; }
