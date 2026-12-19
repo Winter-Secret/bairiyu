@@ -188,6 +188,18 @@
   cursor: pointer;
 }
 .handbook-links [data-verification-open] { margin-inline-start: auto; background: #344837; color: #f6edcf; }
+.handbook-credits {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 15px;
+  margin: 6px 0 0;
+  padding: 15px 4px 4px;
+  border-block-start: 1px solid var(--book-rule);
+  font: .88rem/1.6 var(--sans);
+}
+.handbook-credits dt { color: #6b5637; font-weight: 600; }
+.handbook-credits dd { margin: 0; color: var(--book-ink); }
 .verification-content { padding: 0 clamp(14px, 3.25vw, 25px) 21px; }
 .verification-content section { scroll-margin-top: 10px; padding-block: 15px; border-block-end: 1px solid var(--book-rule); }
 .verification-content section:last-child { border: 0; }

@@ -18,7 +18,7 @@ const captions = [
 
 const dialog = document.createElement("dialog");
 dialog.className = "bairiyu-opening";
-dialog.setAttribute("aria-label", "百日雨开场动画");
+dialog.setAttribute("aria-label", "百日雨·黄河治水模拟器开场动画");
 dialog.innerHTML = `
   <div class="opening-screen" aria-hidden="true">
     <canvas class="opening-weather"></canvas>
@@ -26,7 +26,7 @@ dialog.innerHTML = `
     <div class="opening-blink"></div>
   </div>
   <div class="opening-location" hidden></div>
-  <p class="opening-title" hidden>百日雨</p>
+  <p class="opening-title" hidden>百日雨<span class="opening-title-sub">·黄河治水模拟器</span></p>
   <div class="opening-subtitles" aria-live="polite"></div>
   <div class="opening-actions">
     <button type="button" data-opening-mute aria-pressed="false">静音</button>

@@ -101,6 +101,13 @@
   letter-spacing: .12em;
   animation: opening-title-in 1.6s ease both;
 }
+.bairiyu-opening .opening-title-sub {
+  display: block;
+  margin-top: .55em;
+  font-size: clamp(20px, 3vw, 34px);
+  line-height: 1.2;
+  letter-spacing: .09em;
+}
 
 @keyframes opening-title-in {
   from { opacity: 0; transform: translateY(.14em); }

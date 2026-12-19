@@ -724,6 +724,15 @@
 #veil.home-veil { padding: 24px max(5vw, 18px) 6vh; overflow: auto; }
 #veil.home-veil .inner { width: min(35rem, 100%); }
 #veil.home-veil h1 { font-size: clamp(64px, 10vw, 128px); }
+#veil.home-veil .game-title-sub {
+  display: block;
+  margin-top: .55em;
+  font-size: clamp(20px, 3vw, 34px);
+  line-height: 1.25;
+  letter-spacing: .09em;
+  text-indent: 0;
+  color: #e4c993;
+}
 #veil.home-veil .lead { line-height: 1.75; margin-bottom: 23px; }
 #veil.home-veil .home-actions button {
   min-height: 44px;
