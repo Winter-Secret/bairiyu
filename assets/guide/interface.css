@@ -140,16 +140,6 @@ html[data-campaign-hints="less"] #field-guide:not(:has(.arrival-next)) { display
 #interface-tour-card footer { justify-content: space-between; }
 #interface-tour-card #interface-tour-next { color: #201a11; background: #e2c38b; border-color: #f0d499; }
 
-#tut .tut-locations, #tut .tutrow { display: flex; flex-wrap: wrap; gap: 7px 10px; }
-#tut .tut-locations button {
-  min-height: 33px;
-  padding: 3px 8px;
-  letter-spacing: 0;
-  text-indent: 0;
-  color: #f0dcb6;
-  border: 1px solid #8c7654;
-  background: #2c2b24;
-}
 
 .story-thread-label {
   margin: 0 0 .42rem;

@@ -23,15 +23,7 @@
   scrollbar-color: #9d8d6c #e6dac0;
 }
 
-#modal .gloss-event-head {
-  display: grid;
-  grid-template-columns: 50px minmax(0, 1fr) 50px;
-  justify-items: center;
-  align-items: center;
-  gap: 8px;
-}
 #modal .kicker { grid-column: 2; text-align: center; letter-spacing: .16em; }
-#modal .gloss-event-head button { grid-column: 3; }
 #modal #m-title {
   text-align: center;
   font-size: clamp(28px, 5vw, 44px);

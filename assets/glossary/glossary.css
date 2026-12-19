@@ -120,8 +120,6 @@
   text-decoration-color: #b5852f;
   text-decoration-color: color-mix(in srgb, currentColor 60%, #b5852f);
 }
-.gloss-event-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.gloss-event-head .gloss-chip { white-space: nowrap; }
 .county-heading [data-gloss-case]:not([hidden]) { margin-top: 6px; }
 #glossary-note {
   position: fixed;

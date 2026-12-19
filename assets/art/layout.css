@@ -167,17 +167,10 @@
   text-decoration: underline;
   text-underline-offset: .21em;
 }
-#left #field-guide .field-observe {
-  background: transparent;
-  border-color: transparent;
-  color: #bcd9cc;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 #ui[data-arrival="wait"] #work-lines .work.working { border-color: #e3c58e; }
 #ui[data-desk-intro] :is(#court, #neighbors-launch, #report-ledger, #help-launch) { display: none; }
 #ui[data-desk-intro]:not([data-desk-intro="market"]) :is(#field-ledgers, #mood, #desk-navigation, #personal-fold) { display: none; }
-#ui[data-desk-intro="handoff"] :is(#right, #county-board, #humanities-nav, .forecast-panel,
+#ui[data-desk-intro="handoff"] :is(#right, #county-board, #humanities-nav,
   #places, #field-reading, #river-board, #time-controls, #header-metrics) { display: none; }
 #ui[data-desk-intro="handoff"]:not([data-arrival="wait"]) #watchboard:not(:has(.save-error:not(.hidden))) { display: none; }
 #ui[data-desk-intro="handoff"] #work-lines .work:not(.working) { display: none; }
@@ -185,8 +178,6 @@
 #ui[data-desk-intro="river"] :is(#header-metrics, #place-1, #place-2, .supplies-panel, #auto-time, #gauges .crest) { display: none; }
 #ui[data-desk-intro="river"] #right:not(:has(.dispatch-draft)) { display: none; }
 #ui[data-desk-intro="supplies"] #place-2 { display: none; }
-#ui[data-desk-intro="market"] .forecast-panel { order: 2; }
-#ui[data-desk-intro="river"] #left .forecast-panel,
 #ui[data-desk-intro="supplies"] #right .supplies-panel,
 #ui[data-desk-intro="market"] #city-ledger { border-color: #b5c8a282; }
 @media (min-width: 901px) {
@@ -211,7 +202,6 @@
 #left .crest .cc-top b { font-size: 16px; }
 #left .crest :is(.cc-tag, .cc-guess, .cc-mid, .cc-act) { color: var(--desk-muted); font-size: 11px; }
 #left .crest .cc-out { font-size: 13px; }
-.forecast-panel .cc-top em { line-height: 1.38; }
 #lead-launch {
   border: 0;
   padding: 4px 0 4px 4px;
@@ -267,8 +257,6 @@
 #lead-observations { display: grid; gap: 5px; margin: 9px 0 0; padding: 0; list-style: none; }
 #lead-observations button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 #lead-observations button span { font-size: 11px; color: #585e48; white-space: nowrap; }
-.lead-exercises { margin: 0 14px 13px; border: 1px solid #91806070; color: #393c2c; background: #e7dec3; }
-.lead-exercises > summary { min-height: 36px; padding: 8px 10px; font: 600 13px/1.4 var(--sans); cursor: pointer; }
 #interface-tour-availability { margin: 6px 0 0; color: #cfceb9; font-size: 12px; line-height: 1.45; }
 #lead-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 14px; }
 #lead-list button {
@@ -400,19 +388,6 @@
 .bank-readings li[data-risk="close"] { border-inline-start-color: #d2aa71; background: #2e2b21; }
 .bank-readings li[data-risk="soaked"] { border-inline-start-color: #739eaf; }
 .bank-readings li:is([data-risk="over"], [data-risk="breach"]) { border-inline-start-color: #e09679; background: #392923; }
-.bank-reading-head, .bank-levels { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; }
-.bank-reading-head button {
-  border: 0; padding: 1px; background: transparent; color: #f0e4c7; font: inherit; font-size: 14px; font-weight: 600;
-  cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #9f9b7a;
-}
-.bank-reading-head button:hover:not(:disabled) { color: #fff0ba; }
-.bank-reading-head button:disabled { cursor: default; }
-.bank-reading-head strong { color: #cce1c6; font: 600 12px var(--sans); }
-[data-risk="close"] .bank-reading-head strong { color: #f2cf96; }
-:is([data-risk="over"], [data-risk="breach"]) .bank-reading-head strong { color: #ffbb9e; }
-.bank-levels { color: #bdbeb0; font: 11px/1.4 var(--sans); }
-.bank-levels span { white-space: nowrap; }
-.bank-levels b { color: #dedcc8; font-weight: 500; }
 .bank-wet {
   display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center; gap: 6px; margin-top: 4px; color: #bfd5db; font: 11px var(--sans);
@@ -512,17 +487,6 @@
 .river-board-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 7px 1px; }
 #river-board .river-board-head h2 { margin: 0; color: #f0dfb0; font-size: 16px; letter-spacing: .1em; font-weight: 600; }
 #river-board #river-signal { margin: 0 1px 6px; font: 12px var(--sans); color: #f4c788; }
-.river-atlas-link {
-  padding: 2px 1px;
-  border: 0;
-  background: transparent;
-  color: #d9c99e;
-  font: 12px var(--sans);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.river-atlas-link:hover { color: #fff0bb; }
 #river-board .river-plate {
   isolation: isolate;
   position: relative;
@@ -868,7 +832,6 @@
   cursor: pointer;
 }
 #county-case .stake-inspect:hover { background: #596d50; }
-#county-case .first-order-hint { margin: 0 0 5px; font-size: 13px; color: #5a4d35; line-height: 1.45; }
 .county-spread {
   display: grid;
   grid-template-columns: minmax(0, 1.03fr) minmax(0, .97fr);
@@ -1005,7 +968,6 @@
   }
   #ui[data-desk-intro] #left { display: contents; }
   #ui[data-desk-intro] #field-guide { grid-area: guide; pointer-events: auto; }
-  #ui[data-desk-intro] .forecast-panel { grid-area: forecast; pointer-events: auto; }
   #ui[data-desk-intro] #field-ledgers { grid-area: ledgers; pointer-events: auto; }
   #ui :is(#left, #right) { overflow: visible; height: auto; }
   #stage { min-height: clamp(218px, 32dvh, 320px); }
@@ -1037,7 +999,6 @@
   #ui[data-arrival]:not([data-desk-intro]) #main { grid-template: "guide" auto "scene" auto "forecast" auto / minmax(0, 1fr); }
   #ui #left { display: contents; }
   #field-guide { grid-area: guide; }
-  .forecast-panel { grid-area: forecast; }
   #field-ledgers { grid-area: ledgers; }
   #ui #main > *, #ui #left > * { pointer-events: auto; }
   #stage .scene-head { padding-inline: 7px; }
