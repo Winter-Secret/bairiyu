@@ -44,7 +44,6 @@
 #gate-operation[data-isolated="yes"] :is(.gate-rescue-route,.gate-walk-route) { stroke: #d87d62; opacity: .54; }
 .gate-inundation { opacity: 0; transition: opacity .8s ease; }
 #gate-operation[data-level="flood"] .gate-inundation { opacity: .76; }
-#gate-operation[data-rescue="done"] .gate-tree-glow { opacity: .2; }
 .gate-pin {
   position: absolute;
   padding: 5px 8px;

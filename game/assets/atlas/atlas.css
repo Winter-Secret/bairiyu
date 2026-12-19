@@ -1,4 +1,4 @@
-.atlas-shelf, .atlas-excerpt {
+.atlas-excerpt {
   display: grid;
   grid-template-columns: minmax(60px, 85px) minmax(0, 1fr);
   align-items: center;
@@ -13,9 +13,8 @@
   text-align: left;
   cursor: pointer;
 }
-.atlas-shelf { flex: none; }
 .atlas-excerpt { grid-template-columns: 138px minmax(0, 1fr); margin: 8px 0 14px; }
-.atlas-shelf img, .atlas-excerpt img {
+.atlas-excerpt img {
   display: block;
   width: 100%;
   height: 48px;
@@ -49,8 +48,8 @@ county-map-preview path { fill: none; stroke-linecap: round; vector-effect: non-
   font: 650 34px var(--serif, serif);
   stroke-linejoin: round;
 }
-.atlas-shelf strong, .atlas-excerpt strong { display: block; font-size: 14px; font-weight: 500; line-height: 1.45; }
-.atlas-shelf small, .atlas-excerpt small { display: block; margin-top: 2px; color: #c1b69b; font-size: 11px; line-height: 1.45; }
+.atlas-excerpt strong { display: block; font-size: 14px; font-weight: 500; line-height: 1.45; }
+.atlas-excerpt small { display: block; margin-top: 2px; color: #c1b69b; font-size: 11px; line-height: 1.45; }
 .atlas-text-button {
   font: inherit;
   font-size: 13px;
@@ -60,7 +59,7 @@ county-map-preview path { fill: none; stroke-linecap: round; vector-effect: non-
   padding: 5px 10px;
   cursor: pointer;
 }
-.atlas-shelf:hover, .atlas-excerpt:hover, .atlas-text-button:hover { background: #34362a; }
+.atlas-excerpt:hover, .atlas-text-button:hover { background: #34362a; }
 #atlas {
   --atlas-line: #695a42;
   width: min(1230px, 96vw);
@@ -108,7 +107,7 @@ county-map-preview path { fill: none; stroke-linecap: round; vector-effect: non-
 }
 #atlas button:not(.atlas-point):hover, .atlas-tools a:hover { background: #394037; }
 #atlas button:not(.atlas-point)[aria-pressed="true"] { color: #191c17; background: #ddc79a; border-color: #e5d3ab; }
-#atlas :focus-visible, .atlas-excerpt:focus-visible, .atlas-shelf:focus-visible, .atlas-text-button:focus-visible {
+#atlas :focus-visible, .atlas-excerpt:focus-visible, .atlas-text-button:focus-visible {
   outline: 2px solid #efcc88;
   outline-offset: 3px;
 }
@@ -307,9 +306,6 @@ county-map-preview path { fill: none; stroke-linecap: round; vector-effect: non-
 .atlas-sources a { color: #ebcf98; text-underline-offset: 3px; }
 
 @media (max-width: 790px) {
-  .atlas-shelf { grid-template-columns: 1fr; gap: 4px; }
-  .atlas-shelf small { display: none; }
-  .atlas-shelf img { height: 28px; }
   .atlas-layout { grid-template: "reading" auto "map" auto / minmax(0, 1fr); gap: 10px; padding: 10px 12px 15px; }
   .atlas-purpose { margin-inline: 12px; }
   #atlas-content:is([data-atlas-plate="xiangfu"],[data-atlas-plate="wuzhi"]) .atlas-figure:not(:has(.enlarged)) {

@@ -102,10 +102,6 @@ button[data-attention-focus]:focus-visible,
   font-family: var(--sans);
 }
 #river-board :is(.bank[data-attention-focus], [data-attention-reveal]),
-.bank-reading-head button[data-attention-focus] {
-  outline: 2px solid var(--attention-ink, #ead3a0);
-  outline-offset: 2px;
-}
 
 @media (max-width: 520px) {
   .attention-brief > div { align-content: center; }

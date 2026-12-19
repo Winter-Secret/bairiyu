@@ -15,9 +15,13 @@ trap 'rm -rf "$build"' EXIT HUP INT TERM
 cd "$project/game"
 node check-cast-glossary.mjs
 cargo check --frozen --target wasm32-unknown-unknown
-trunk build --offline --frozen --public-url ./ --dist "$build/out"
+trunk build --release --offline --frozen --public-url ./ --dist "$build/out"
 test -s "$build/out/index.html"
-rsync -a --exclude=index.html "$build/out/" "$project/public/"
+# The archive TSV is embedded in the WASM by archives.rs.
+rm -f "$build/out/assets/archives/records.tsv"
+# Trunk's local build lock is not a browser resource.
+rm -f "$project/public/.trunk-lock"
+rsync -a --exclude=index.html --exclude=.trunk-lock "$build/out/" "$project/public/"
 mv -f "$build/out/index.html" "$project/public/bairiyu.html"
 
 for folder in assets snippets; do
