@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>百日雨 · 祥符河防</title>
+  <title>百日雨·黄河治水模拟器</title>
   <link rel="icon" href="data:,">
   <link data-trunk rel="rust" data-wasm-opt="s">
   <link data-trunk rel="copy-dir" href="assets">
@@ -627,7 +627,7 @@
 
   <div id="ui">
     <header id="top">
-      <div id="brand"><button type="button" class="magistrate" data-act="cast" data-id="顾衡" aria-label="查看知县顾衡"><span class="bust painted-portrait" data-portrait-set="xiangfu" data-portrait="2" aria-hidden="true"></span></button><div class="brand-text"><b>百日雨</b><small>黄河 · 祥符</small></div></div>
+      <div id="brand"><button type="button" class="magistrate" data-act="cast" data-id="顾衡" aria-label="查看知县顾衡"><span class="bust painted-portrait" data-portrait-set="xiangfu" data-portrait="2" aria-hidden="true"></span></button><div class="brand-text" aria-label="百日雨·黄河治水模拟器"><b>百日雨</b><small>黄河治水模拟器</small></div></div>
       <div id="clock"><b id="day">第 1 天</b><span id="date">五月初一</span><span id="weather">霪雨</span><b id="hour-label">06:00</b><span id="hour-name">拂晓</span></div>
       <div id="track"><i></i></div>
       <div id="header-metrics">
@@ -901,7 +901,7 @@
   <dialog id="lead-dialog" aria-labelledby="lead-title">
     <header class="handbook-cover">
       <div>
-        <p>新手指引 · 随时查阅</p>
+        <p>百日雨·黄河治水模拟器 · 新手指引</p>
         <h2 id="lead-title">知县一本通</h2>
         <p class="handbook-subtitle">刚到祥符，先学怎么看来报、派差与收回执。</p>
       </div>
@@ -1148,11 +1148,17 @@
       <button type="button" data-gloss-launch aria-haspopup="dialog">用星图查词</button>
       <button type="button" data-archive aria-haspopup="dialog">到史料志查原页</button>
       <button type="button" data-verification-open aria-haspopup="dialog" aria-controls="verification-dialog">作品核验</button>
+      <dl class="handbook-credits" aria-label="作品署名">
+        <dt>开发者</dt>
+        <dd>上海交通大学 王子睿</dd>
+        <dt>指导老师</dt>
+        <dd>上海交通大学助理教授 段思宁</dd>
+      </dl>
     </footer>
   </dialog>
   <dialog id="verification-dialog" aria-labelledby="verification-title">
     <header class="verification-heading">
-      <div><h2 id="verification-title">作品核验</h2><p>看出处、按规则算一遍，或用独立局验证差事。</p></div>
+      <div><p>百日雨·黄河治水模拟器</p><h2 id="verification-title">作品核验</h2><p>看出处、按规则算一遍，或用独立局验证差事。</p></div>
       <form method="dialog"><button type="submit" class="county-close" aria-label="关闭作品核验">×</button></form>
     </header>
     <nav class="verification-nav" aria-label="核验项目">

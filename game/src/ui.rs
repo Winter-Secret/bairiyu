@@ -2247,7 +2247,7 @@ pub fn intro(resume: Option<(u32, u32)>, confirm_new: bool, note: &str) {
         else { "<button class=\"trial\" data-act=\"start\">另开一局</button>" };
     set_html("veil-inner", &format!(
         "<div class=\"epi\">道光二十一年 · 河南祥符</div>\
-         <h1>百日雨</h1>\
+         <h1>百日雨<span class=\"game-title-sub\">·黄河治水模拟器</span></h1>\
          <p class=\"lead\">你是祥符知县顾衡，县衙就设在河南省城开封。五更未过，黄河涨了。门房还没点灯，报信的人已经敲了三下门。</p>\
          <div class=\"home-actions\">{resume}{start}</div>\
          <div class=\"home-secondary\">\
